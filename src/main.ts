@@ -44,6 +44,7 @@ import { createBody, createDivider, createRow, paintDivider, paintFold, paneMap,
 import { hostSelectionText } from './pane-selection';
 import { createContextMenu, type MenuEntry } from './context-menu';
 import { loadAssignedArt } from './agent-appearance';
+import { mountAgentPresencePreview } from './agent-presence-preview';
 import { BRIEF_PREFIX, briefIdOf, createAgentFeed, handleControlRequest, isBriefPath, type ControlHost } from './control';
 initAppearance();
 
@@ -140,6 +141,7 @@ let agentControl = false;
 const agentEvents = createAgentEvents(event => void native('control_event', { event }).catch(() => undefined), () => desktop && agentControl);
 /** The agents connected to the control socket (`hmb agents`) and what they just did; the app keeps the registry, the reader receives every change. */
 const agentFeed = createAgentFeed();
+mountAgentPresencePreview($('workspace'), agentFeed);
 function setControlState(status: { enabled: boolean; running: boolean } | null) {
   if (status) settingsSheet.showControl(status);
   agentControl = Boolean(status?.enabled);
