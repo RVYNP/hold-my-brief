@@ -1,6 +1,7 @@
 // Live movement preview for preview/marker-kit-full:
-// mounts a 20 px rail dock (30 px pitch) + floating 30 px arrival badge inside #workspace,
-// reacting live to `agentFeed` events and offering one-click Idle / Listen / Act / Arrive triggers.
+// - 20 px right-edge agent dock (30 px pitch)
+// - Real 30 px flying/gliding agent marker that launches from the dock, arcs across the
+//   reading surface with streaming tails, lands beside the document, and glides between targets.
 import { agentIcon, type AgentIconElement, type IconState } from './agent-appearance';
 import type { AgentAction, AgentEntry } from './control';
 
@@ -17,8 +18,11 @@ const SHOWCASE_CAST: { kind: string; name: string }[] = [
   { kind: 'cursor', name: 'Cursor' },
 ];
 
+const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
+const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
 export function mountAgentPresencePreview(workspace: HTMLElement, feed: PreviewFeed): () => void {
-  // 1. Live floating 20 px agent dock on the right edge of #workspace (30 px pitch)
+  // 1. Live right-edge 20 px agent dock (30 px pitch)
   const dock = document.createElement('aside');
   dock.className = 'agent-preview-dock';
   dock.setAttribute('aria-label', 'Live agent markers preview');
@@ -28,55 +32,108 @@ export function mountAgentPresencePreview(workspace: HTMLElement, feed: PreviewF
 
   const controls = document.createElement('div');
   controls.className = 'agent-preview-controls';
-  const stateButtons: [IconState, string][] = [
-    ['idle', 'Idle'],
-    ['listening', 'Listen'],
-    ['acting', 'Act'],
-    ['arriving', 'Arrive'],
-  ];
 
-  // 2. Floating 30 px arrival toast at top-right of #workspace
-  const arrivalHost = document.createElement('div');
-  arrivalHost.className = 'agent-arrival-toast';
-  arrivalHost.hidden = true;
+  // 2. Flying / gliding 30 px agent carrier overlay
+  const flyer = document.createElement('div');
+  flyer.className = 'agent-flyer';
+  flyer.hidden = true;
+
+  const flyerLabel = document.createElement('span');
+  flyerLabel.className = 'agent-flyer-label';
 
   const slots = new Map<string, { icon: AgentIconElement; btn: HTMLButtonElement; kind: string; name: string }>();
-  let arrivalIcon: AgentIconElement | null = null;
-  let arrivalHideTimer: ReturnType<typeof setTimeout> | null = null;
+  let flyerIcon: AgentIconElement | null = null;
+  let flyerKind = '';
+  let flyerPos = { x: 0, y: 0 };
+  let flightRaf: number | null = null;
+  let settleTimer: ReturnType<typeof setTimeout> | null = null;
   let demoTimer: ReturnType<typeof setInterval> | null = null;
+  let targetIdx = 0;
 
-  const clearArrivalTimer = () => {
-    if (arrivalHideTimer !== null) { clearTimeout(arrivalHideTimer); arrivalHideTimer = null; }
+  const cancelFlight = () => {
+    if (flightRaf !== null) { cancelAnimationFrame(flightRaf); flightRaf = null; }
+    if (settleTimer !== null) { clearTimeout(settleTimer); settleTimer = null; }
   };
 
-  const showArrival = (agent: { kind: string; name: string }, subtitle: string) => {
-    clearArrivalTimer();
-    arrivalIcon?.destroy();
-    arrivalIcon = agentIcon(agent, { size: 30, state: 'arriving', ribbon: 18, carryDir: Math.atan2(-0.45, 1.1) });
+  const dockOriginFor = (key: string) => {
+    const slot = slots.get(key);
+    if (slot) {
+      const r = slot.btn.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    }
+    return { x: window.innerWidth - 40, y: window.innerHeight * 0.45 };
+  };
 
-    const meta = document.createElement('div');
-    meta.className = 'agent-arrival-meta';
-    const title = document.createElement('strong');
-    title.textContent = agent.name;
-    const sub = document.createElement('span');
-    sub.textContent = subtitle;
-    meta.append(title, sub);
+  const nextLandingTarget = () => {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    // Land cleanly along the right/left reading margins at distinct vertical stops
+    const spots = [
+      { x: Math.max(120, Math.min(w - 150, w * 0.72)), y: Math.max(110, h * 0.24) },
+      { x: Math.max(120, Math.min(w - 150, w * 0.28)), y: Math.max(150, h * 0.46) },
+      { x: Math.max(120, Math.min(w - 150, w * 0.68)), y: Math.max(180, h * 0.68) },
+      { x: Math.max(120, Math.min(w - 150, w * 0.34)), y: Math.max(120, h * 0.30) },
+    ];
+    const spot = spots[targetIdx % spots.length];
+    targetIdx++;
+    return spot;
+  };
 
-    arrivalHost.replaceChildren(arrivalIcon, meta);
-    arrivalHost.hidden = false;
-    arrivalHost.classList.remove('is-in');
-    // Force reflow so CSS arrival glide restarts cleanly on repeated triggers
-    void arrivalHost.offsetWidth;
-    arrivalHost.classList.add('is-in');
+  const flyAgent = (
+    agent: { kind: string; name: string },
+    mode: 'arrive' | 'glide',
+    subtitle: string,
+  ) => {
+    cancelFlight();
+    const key = `${agent.kind}:${agent.name}`;
+    const dest = nextLandingTarget();
+    const from =
+      mode === 'glide' && !flyer.hidden && flyerKind === key
+        ? { ...flyerPos }
+        : dockOriginFor(key);
 
-    arrivalHideTimer = setTimeout(() => {
-      arrivalHost.classList.remove('is-in');
-      arrivalHideTimer = setTimeout(() => {
-        arrivalHost.hidden = true;
-        arrivalIcon?.destroy();
-        arrivalIcon = null;
-      }, 260);
-    }, 4200);
+    const dx = dest.x - from.x;
+    const dy = dest.y - from.y;
+    const carryDir = Math.atan2(dy, dx);
+
+    flyerIcon?.destroy();
+    flyerIcon = agentIcon(agent, {
+      size: 30,
+      state: mode === 'arrive' ? 'arriving' : 'acting',
+      ribbon: 22,
+      carryDir,
+    });
+    flyerKind = key;
+    flyerLabel.textContent = `${agent.name} · ${subtitle}`;
+    flyerLabel.classList.remove('is-shown');
+    flyer.replaceChildren(flyerIcon, flyerLabel);
+    flyer.hidden = false;
+
+    const durMs = mode === 'arrive' ? 850 : 680;
+    const arcLift = Math.min(72, Math.max(28, Math.hypot(dx, dy) * 0.16));
+    const start = performance.now();
+
+    const step = (now: number) => {
+      const raw = Math.min(1, (now - start) / durMs);
+      const p = mode === 'arrive' ? easeOutCubic(raw) : easeInOutCubic(raw);
+      const x = from.x + dx * p;
+      const y = from.y + dy * p - Math.sin(p * Math.PI) * arcLift;
+      flyerPos = { x, y };
+      flyer.style.transform = `translate3d(${(x - 15).toFixed(1)}px, ${(y - 15).toFixed(1)}px, 0)`;
+
+      if (raw < 1) {
+        flightRaf = requestAnimationFrame(step);
+      } else {
+        flightRaf = null;
+        flyerLabel.classList.add('is-shown');
+        flyerIcon?.setState('acting');
+        settleTimer = setTimeout(() => {
+          flyerIcon?.setState('listening');
+        }, 950);
+      }
+    };
+
+    flightRaf = requestAnimationFrame(step);
   };
 
   const ensureSlot = (agent: { kind: string; name: string }, initialState: IconState = 'idle') => {
@@ -87,12 +144,13 @@ export function mountAgentPresencePreview(workspace: HTMLElement, feed: PreviewF
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'agent-preview-item';
-    btn.title = `${agent.name} — click to trigger Acting + Arrival`;
+    btn.title = `${agent.name} — click to fly & land`;
     const icon = agentIcon(agent, { size: 20, state: initialState });
     btn.append(icon);
     btn.onclick = () => {
+      stopDemo();
       icon.setState('acting');
-      showArrival(agent, 'acting · click preview');
+      flyAgent(agent, flyerKind === key && !flyer.hidden ? 'glide' : 'arrive', 'acting');
     };
     listEl.append(btn);
     const entry = { icon, btn, kind: agent.kind, name: agent.name };
@@ -100,58 +158,84 @@ export function mountAgentPresencePreview(workspace: HTMLElement, feed: PreviewF
     return entry;
   };
 
-  // Seed with the 4 shipping cast so movement can always be tested immediately
   for (const ag of SHOWCASE_CAST) ensureSlot(ag, 'idle');
 
-  const setAllStates = (state: IconState) => {
-    for (const s of slots.values()) s.icon.setState(state);
-    if (state === 'arriving' || state === 'acting') {
-      const first = slots.values().next().value;
-      if (first) showArrival({ kind: first.kind, name: first.name }, `${state} · all agents`);
-    }
+  const highlightActive = (activeKey?: string) => {
+    for (const [k, s] of slots) s.btn.classList.toggle('is-active', k === activeKey);
   };
 
-  for (const [st, label] of stateButtons) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.textContent = label;
-    b.onclick = () => {
-      stopDemo();
-      setAllStates(st);
-    };
-    controls.append(b);
-  }
-
-  const demoBtn = document.createElement('button');
-  demoBtn.type = 'button';
-  demoBtn.className = 'is-accent';
-  demoBtn.textContent = 'Loop';
   const stopDemo = () => {
     if (demoTimer !== null) { clearInterval(demoTimer); demoTimer = null; }
     demoBtn.classList.remove('is-running');
     demoBtn.textContent = 'Loop';
   };
-  const startDemo = () => {
+
+  const addCtrl = (label: string, onClick: () => void, cls?: string) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = label;
+    if (cls) b.className = cls;
+    b.onclick = onClick;
+    controls.append(b);
+    return b;
+  };
+
+  addCtrl('Arrive', () => {
     stopDemo();
+    const cast = [...slots.values()];
+    const pick = cast[targetIdx % cast.length];
+    highlightActive(`${pick.kind}:${pick.name}`);
+    pick.icon.setState('arriving');
+    flyAgent(pick, 'arrive', 'arrived');
+  });
+
+  addCtrl('Glide', () => {
+    stopDemo();
+    const cast = [...slots.values()];
+    const pick = flyerKind
+      ? slots.get(flyerKind) ?? cast[0]
+      : cast[0];
+    highlightActive(`${pick.kind}:${pick.name}`);
+    pick.icon.setState('acting');
+    flyAgent(pick, 'glide', 'glided');
+  });
+
+  addCtrl('Act', () => {
+    stopDemo();
+    for (const s of slots.values()) s.icon.setState('acting');
+    flyerIcon?.setState('acting');
+  });
+
+  addCtrl('Listen', () => {
+    stopDemo();
+    for (const s of slots.values()) s.icon.setState('listening');
+    flyerIcon?.setState('listening');
+  });
+
+  const demoBtn = addCtrl('Loop', () => {
+    if (demoTimer !== null) {
+      stopDemo();
+      return;
+    }
     demoBtn.classList.add('is-running');
     demoBtn.textContent = 'Stop';
     const cast = [...slots.values()];
-    let idx = 0;
-    const step = () => {
-      const cur = cast[idx % cast.length];
-      const next = cast[(idx + 1) % cast.length];
+    let stepIdx = 0;
+    const tick = () => {
+      const cur = cast[stepIdx % cast.length];
+      const next = cast[(stepIdx + 1) % cast.length];
+      const key = `${cur.kind}:${cur.name}`;
+      highlightActive(key);
       for (const s of cast) s.icon.setState(s === cur ? 'acting' : s === next ? 'listening' : 'idle');
-      showArrival({ kind: cur.kind, name: cur.name }, 'arriving → acting');
-      idx++;
+      flyAgent(cur, stepIdx % 2 === 1 && flyerKind === key ? 'glide' : 'arrive', 'arrived');
+      stepIdx++;
     };
-    step();
-    demoTimer = setInterval(step, 2400);
-  };
-  demoBtn.onclick = () => (demoTimer !== null ? stopDemo() : startDemo());
-  controls.append(demoBtn);
+    tick();
+    demoTimer = setInterval(tick, 2600);
+  }, 'is-accent');
 
   dock.append(listEl, controls);
-  workspace.append(dock, arrivalHost);
+  workspace.append(dock, flyer);
 
   const syncFromFeed = (agents: readonly AgentEntry[]) => {
     for (const ag of agents) {
@@ -168,19 +252,21 @@ export function mountAgentPresencePreview(workspace: HTMLElement, feed: PreviewF
   const unsubAgents = feed.subscribeAgents(syncFromFeed);
   const unsubActions = feed.subscribeActions(action => {
     const slot = ensureSlot(action.agent, 'arriving');
+    const key = `${action.agent.kind}:${action.agent.name}`;
+    highlightActive(key);
     slot.icon.setState('acting');
-    showArrival(action.agent, `${action.method}${action.target ? ` · ${action.target}` : ''}`);
+    flyAgent(action.agent, flyerKind === key && !flyer.hidden ? 'glide' : 'arrive', action.method);
   });
   syncFromFeed(feed.agents());
 
   return () => {
     stopDemo();
-    clearArrivalTimer();
+    cancelFlight();
     unsubAgents();
     unsubActions();
-    arrivalIcon?.destroy();
+    flyerIcon?.destroy();
     for (const s of slots.values()) s.icon.destroy();
     dock.remove();
-    arrivalHost.remove();
+    flyer.remove();
   };
 }
