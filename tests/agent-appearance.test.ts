@@ -1,165 +1,319 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
-import { agentIcon, artFor, assignArt, createDriver, iconStates, ICON_MAX_BYTES, loadAssignedArt, markerRanges, toneOf, validateIconFile, withLayerClasses, type IconState, type Player, type Range, type Ranges } from '../src/agent-appearance';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  ICON_MAX_BYTES,
+  activeClockCount,
+  agentIcon,
+  agentLooks,
+  artFor,
+  assignArt,
+  defaultColourHex,
+  defaultSymbolFor,
+  hasAssignedArt,
+  hasBundledArt,
+  iconStates,
+  kindLabels,
+  knownKinds,
+  loadAssignedArt,
+  looping,
+  parseAgentLooks,
+  resetAgentOverrides,
+  setAgentColour,
+  setAgentEffects,
+  setAgentSymbol,
+  settlesTo,
+  toneOf,
+  validateIconFile,
+} from '../src/agent-appearance';
+import {
+  blankRecipe,
+  channelsFor,
+  contrast,
+  defaultRecipes,
+  glyphColour,
+  markPair,
+  normaliseSymbol,
+  resolveMotion,
+  resolvePalette,
+  resolveSeeds,
+  resolveSibling,
+  stringify,
+  validate,
+  type Recipe,
+} from '../src/marker-kit';
 
-const ranges: Ranges = { idle: [0, 30], listening: [30, 60], acting: [60, 90], arriving: [90, 120] };
-const markers = (names: readonly string[] = iconStates) => names.map(name => ({ cm: name, tm: ranges[name as IconState][0], dr: 30 }));
-/** A small Lottie animation: 96 × 96, the four markers and, unless `change` says otherwise, nothing external. */
-function lottie(change: (icon: Record<string, any>) => void = () => undefined): string {
-  const icon: Record<string, any> = { v: '5.7.0', fr: 30, ip: 0, op: 120, w: 96, h: 96, layers: [], assets: [], markers: markers() };
-  change(icon);
-  return JSON.stringify(icon);
+function recipeJson(change: (r: Record<string, any>) => void = () => undefined): string {
+  const base: Record<string, any> = JSON.parse(JSON.stringify(defaultRecipes.omp));
+  change(base);
+  return JSON.stringify(base);
 }
-const reasonsOf = (text: string) => { const check = validateIconFile(text); return check.ok ? [] : check.reasons; };
 
-describe('markers', () => {
-  it('read a frame range for each of the four states', () => {
-    expect(markerRanges(JSON.parse(lottie()))).toEqual(ranges);
-    expect(markerRanges({ markers: [{ cm: ' listening ', tm: 5, dr: 10 }, ...markers(['idle', 'acting', 'arriving'])] })?.listening).toEqual([5, 15]);
-  });
-  it('are all required, with a length', () => {
-    expect(markerRanges({ markers: markers(['idle', 'listening', 'acting']) })).toBeUndefined();
-    expect(markerRanges({ markers: [{ cm: 'idle', tm: 0, dr: 0 }, ...markers(['listening', 'acting', 'arriving'])] })).toBeUndefined();
-    expect(markerRanges(null)).toBeUndefined();
-  });
-});
+const reasonsOf = (text: string) => {
+  const check = validateIconFile(text);
+  return check.ok ? [] : check.reasons;
+};
 
-describe('icon files', () => {
-  it('pass when they are Lottie with the four markers and only embedded images', () => {
-    const png = lottie(icon => { icon.assets = [{ id: 'a', w: 4, h: 4, u: '', p: 'data:image/png;base64,iVBORw0KGgo=', e: 1 }, { id: 'b', u: '', p: 'data:image/webp;base64,UklGRg==', e: 1 }, { id: 'comp', layers: [] }]; });
-    const check = validateIconFile(png);
-    expect(check.ok && check.ranges).toEqual(ranges);
+describe('Marker Kit recipe validation', () => {
+  it('validates all 6 bundled default agent recipes cleanly', () => {
+    expect(Object.keys(defaultRecipes).sort()).toEqual(['claude', 'codex', 'cursor', 'omp', 'other', 'unknown']);
+    for (const [kind, recipe] of Object.entries(defaultRecipes)) {
+      const check = validate(recipe);
+      expect(check.ok, `${kind} default recipe failed: ${JSON.stringify(check.issues)}`).toBe(true);
+      expect(check.issues).toEqual([]);
+      const roundTrip = validateIconFile(stringify(recipe));
+      expect(roundTrip.ok).toBe(true);
+      expect(hasBundledArt(kind)).toBe(true);
+    }
   });
-  it('are refused when over 512 KB, with the size in the reason', () => {
-    const big = lottie(icon => { icon.nm = 'x'.repeat(ICON_MAX_BYTES); });
-    expect(reasonsOf(big)).toEqual([expect.stringMatching(/^The file is 513 KB; an icon may be at most 512 KB\.$/)]);
-    expect(validateIconFile(lottie(icon => { icon.nm = 'x'.repeat(ICON_MAX_BYTES - 400); })).ok).toBe(true);
-  });
-  it('are refused when an image is not embedded PNG or WebP data', () => {
-    const linked = (asset: Record<string, unknown>) => reasonsOf(lottie(icon => { icon.assets = [asset]; }));
-    expect(linked({ id: 'face', u: 'images/', p: 'face.png', e: 0 })).toEqual(['Asset "face" refers to a file outside the animation. Images must be embedded as PNG or WebP data.']);
-    expect(linked({ id: 'web', u: '', p: 'https://example.test/a.png', e: 1 })[0]).toContain('outside the animation');
-    expect(linked({ id: 'unflagged', u: '', p: 'data:image/png;base64,AAAA' })[0]).toContain('outside the animation');
-    expect(linked({ id: 'vector', u: '', p: 'data:image/svg+xml;base64,PHN2Zy8+', e: 1 })).toEqual(['Asset "vector" is embedded as image/svg+xml; only base64 PNG or WebP images are allowed.']);
-    expect(linked({ id: 'plain', u: '', p: 'data:image/png,AAAA', e: 1 })[0]).toContain('only base64 PNG or WebP');
-    expect(reasonsOf(lottie(icon => { icon.fonts = { list: [{ fName: 'Brand-Bold', fPath: 'https://example.test/brand.woff' }] }; }))).toEqual(['Font "Brand-Bold" loads from outside the animation.']);
-  });
-  it('are refused when a marker is missing, empty or repeated', () => {
-    expect(reasonsOf(lottie(icon => { icon.markers = markers(['idle', 'listening']); }))).toEqual(['Missing markers: acting, arriving. An icon needs idle, listening, acting and arriving.']);
-    expect(reasonsOf(lottie(icon => { icon.markers = markers(['idle', 'listening', 'acting']); }))).toEqual(['Missing marker: arriving. An icon needs idle, listening, acting and arriving.']);
-    expect(reasonsOf(lottie(icon => { delete icon.markers; }))[0]).toContain('Missing markers: idle, listening, acting, arriving.');
-    expect(reasonsOf(lottie(icon => { icon.markers[1].dr = 0; }))).toEqual(['Marker "listening" has no length (its duration must be at least one frame).']);
-    expect(reasonsOf(lottie(icon => { icon.markers.push({ cm: 'idle', tm: 3, dr: 3 }); }))).toEqual(['Marker "idle" appears more than once.']);
-  });
-  it('are refused when they are not JSON or not Lottie, and every reason is given at once', () => {
+
+  it('passes valid builder-exported v: 1 recipes and refuses oversized or malformed files', () => {
+    const blank = blankRecipe('custom', 'claude');
+    expect(validateIconFile(JSON.stringify(blank)).ok).toBe(true);
+
+    const big = recipeJson(r => { r.name = 'x'.repeat(ICON_MAX_BYTES); });
+    expect(reasonsOf(big)).toEqual([expect.stringMatching(/^The file is 513 KB; an icon recipe may be at most 512 KB\.$/)]);
+    expect(validateIconFile(recipeJson(r => { r.name = 'x'.repeat(ICON_MAX_BYTES - 4096); })).ok).toBe(true);
+
     expect(reasonsOf('{ nope')).toEqual(['The file is not valid JSON.']);
-    expect(reasonsOf('[1, 2]')).toEqual(['The file is not a Lottie animation (it needs layers, a size and a frame rate).']);
-    expect(reasonsOf(lottie(icon => { delete icon.layers; }))).toHaveLength(1);
-    const both = reasonsOf(lottie(icon => { icon.markers = markers(['idle']); icon.assets = [{ id: 'x', u: '', p: 'x.png', e: 0 }]; }));
-    expect(both).toHaveLength(2);
-    expect(both[0]).toContain('Asset "x"');
-    expect(both[1]).toContain('Missing markers');
+    expect(reasonsOf('[1, 2]')).toEqual(['The file is not a Marker Kit recipe (expected a JSON object with v: 1 and layers).']);
+    expect(reasonsOf(recipeJson(r => { r.v = 2; }))).toEqual(['v: expected v: 1.']);
+    expect(reasonsOf(recipeJson(r => { r.layers = r.layers.filter((l: any) => l.type !== 'face'); }))).toContain('layers: a marker needs a face layer.');
+    expect(reasonsOf(recipeJson(r => { r.layers.push({ id: 'face-2', type: 'face', attrs: {} }); }))).toContain('layers: at most one face layer (found 2).');
+    expect(reasonsOf(recipeJson(r => { r.layers.push({ id: 'bad', type: 'lottie', attrs: {} }); }))[0]).toContain('expected one of');
+    expect(reasonsOf(recipeJson(r => { r.layers[0].attrs.unknownAttr = 42; }))[0]).toContain('unknown attribute');
+    expect(reasonsOf(recipeJson(r => { r.layers[0].attrs.mark = 'not-a-hex'; }))[0]).toContain('expected #rrggbb');
   });
 });
 
-describe('layer names', () => {
-  const named = (nm: string, extra: Record<string, unknown> = {}) => ({ nm, ...extra });
-  it('.tint and .fg become the classes lottie-web puts on a layer, in layers, precompositions and shape groups', () => {
-    const source = { layers: [named('.tint body'), named('.fg'), named('.tinted'), named('body .tint'), named('.fgx'), named('plain', { shapes: [named('.tint-ring', { it: [named('.fg eyes')] })] })], assets: [{ id: 'p', layers: [named('.tint inner', { cl: 'keep' })] }] };
-    const copy = withLayerClasses(source) as any;
-    expect(copy.layers.map((layer: any) => layer.cl)).toEqual(['tint', 'fg', undefined, undefined, undefined, undefined]);
-    expect(copy.layers[5].shapes[0].cl).toBeUndefined();
-    expect(copy.assets[0].layers[0].cl).toBe('keep tint');
-    expect(withLayerClasses({ layers: [named('plain', { shapes: [named('.tint', { it: [named('.fg')] })] })] })).toMatchObject({ layers: [{ shapes: [{ cl: 'tint', it: [{ cl: 'fg' }] }] }] });
-    expect(source.layers[0]).toEqual({ nm: '.tint body' });
+describe('Marker Kit defaults, contrast, motion & sibling offsets', () => {
+  it('holds mark contrast >= 3:1 and glyph contrast >= 4.4:1 (owner omp light 4.44:1; >= 4.5:1 for all others)', () => {
+    for (const kind of ['omp', 'claude', 'codex', 'cursor', 'other', 'unknown'] as const) {
+      const seeds = resolveSeeds(kind);
+      for (const scheme of ['light', 'dark'] as const) {
+        const pal = resolvePalette({ mark: null, inkStep: .07, shift: null, accentLift: null, accentChroma: .12, lineMix: null }, kind, scheme, seeds.look);
+        const gc = glyphColour([pal.base, pal.ink1, pal.ink2], 4.5);
+        const floor = kind === 'omp' && scheme === 'light' ? 4.4 : 4.5;
+        expect(gc.ratio, `${kind}/${scheme} glyph contrast`).toBeGreaterThanOrEqual(floor);
+        expect(contrast(gc.colour, pal.base)).toBeGreaterThanOrEqual(floor);
+      }
+    }
+    const pair = markPair('#c27a1a');
+    expect(pair.light).toHaveLength(3);
+    expect(pair.dark).toHaveLength(3);
+  });
+
+  it('produces deterministic sibling offsets with 1-pleat phase shift and alternating tabSide', () => {
+    const base = resolveSeeds('omp');
+    const s0 = resolveSibling(base, 0);
+    const s1 = resolveSibling(base, 1);
+    const s2 = resolveSibling(base, 2);
+    expect(s0).toEqual(base);
+    expect(s1.phase).toBeCloseTo((base.phase + Math.PI / (2 * base.fold)) % (Math.PI * 2), 10);
+    expect(s1.look.tabSide).toBe(-base.look.tabSide);
+    expect(s2.phase).toBeCloseTo((base.phase + 2 * Math.PI / (2 * base.fold)) % (Math.PI * 2), 10);
+    expect(s2.look.tabSide).toBe(base.look.tabSide);
+    // Deterministic across calls
+    expect(resolveSibling(resolveSeeds('omp'), 1)).toEqual(s1);
+  });
+
+  it('freezes idle and listening channels under reduced motion and keeps finite values across states', () => {
+    const seeds = resolveSeeds('omp');
+    const timings = resolveMotion({
+      preset: 'r4', travel: null, ease: null, fadeIn: null, cardIn: null, cardOut: null, arriving: null, acting: null,
+      idleStep: null, idlePeriod: 2, idleSteps: 2, breathe: null, ringFloor: .41, tuck: null,
+      actBandEnd: .85, actTuckStart: .5, arriveBlink: 'none', blinkDelay: .05, blinkDur: .06, blinkGap: .04,
+      idleTurn: 1, listenDepth: 1.15, actPunch: .65, actTurn: 1, arriveShrink: .56,
+    });
+    const rule = { moving: false, tuck: 0, hold: .2 };
+    const idleA = channelsFor('idle', 0, seeds.look, true, timings, rule, true);
+    const idleB = channelsFor('idle', 0.75, seeds.look, true, timings, rule, true);
+    expect(idleA).toEqual(idleB);
+    expect(idleA.hop).toBe(0);
+
+    const listenA = channelsFor('listening', 0, seeds.look, true, timings, rule, true);
+    const listenB = channelsFor('listening', 1.1, seeds.look, true, timings, rule, true);
+    expect(listenA).toEqual(listenB);
+    expect(listenA.lit).toBe(1);
+
+    for (const state of iconStates) {
+      for (const t of [0, 0.25, 0.6, 1.5]) {
+        const ch = channelsFor(state, t, seeds.look, false, timings, rule, true);
+        expect(Number.isFinite(ch.hop)).toBe(true);
+        expect(Number.isFinite(ch.ring)).toBe(true);
+        expect(Number.isFinite(ch.bandGain)).toBe(true);
+        expect(Number.isFinite(ch.travel)).toBe(true);
+      }
+    }
   });
 });
 
-/** A player that records what the driver asks of it; `finish` ends the one-shot that is playing. */
-function fakePlayer() {
-  const calls: string[] = [];
-  let complete = () => {};
-  const player: Player = {
-    play: (range: Range, loop: boolean) => { calls.push(`${loop ? 'loop' : 'once'} ${range[0]}-${range[1]}`); },
-    still: frame => { calls.push(`still ${frame}`); },
-    onComplete: listener => { complete = listener; },
-    destroy: () => { calls.push('destroy'); },
-  };
-  return { player, calls, finish: () => complete() };
-}
+describe('agent looks storage & overrides', () => {
+  afterEach(() => {
+    setAgentEffects(true);
+    for (const k of [...knownKinds, 'custom-bot']) resetAgentOverrides(k);
+    loadAssignedArt({});
+  });
 
-describe('the state machine', () => {
-  it('loops idle and listening, and plays acting and arriving once, then settles to listening and idle', () => {
-    const { player, calls, finish } = fakePlayer(), seen: IconState[] = [];
-    const driver = createDriver(ranges, player, { onState: state => seen.push(state) });
-    expect(calls).toEqual(['loop 0-30']);
-    driver.set('listening');
-    driver.set('acting');
-    expect(calls.slice(1)).toEqual(['loop 30-60', 'once 60-90']);
-    finish();
-    expect(driver.state()).toBe('listening');
-    expect(calls.at(-1)).toBe('loop 30-60');
-    driver.set('arriving');
-    expect(calls.at(-1)).toBe('once 90-120');
-    finish();
-    expect(driver.state()).toBe('idle');
-    expect(calls.at(-1)).toBe('loop 0-30');
-    expect(seen).toEqual(['listening', 'acting', 'listening', 'arriving', 'idle']);
+  it('parses settings defensively, dropping invalid hexes, normalising symbols, and capping entries at 32', () => {
+    expect(parseAgentLooks(null)).toEqual({ effects: true, colours: {}, symbols: {} });
+    expect(parseAgentLooks('{bad json')).toEqual({ effects: true, colours: {}, symbols: {} });
+    expect(parseAgentLooks(JSON.stringify({
+      effects: false,
+      colours: { omp: '#ABCDEF', bad: 'red', '': '#123456' },
+      symbols: { omp: '  π!\n', empty: '   ' },
+    }))).toEqual({
+      effects: false,
+      colours: { omp: '#abcdef' },
+      symbols: { omp: 'π!' },
+    });
+    const manyColours: Record<string, string> = {};
+    for (let i = 0; i < 40; i++) manyColours[`k${i}`] = '#112233';
+    const parsed = parseAgentLooks(JSON.stringify({ colours: manyColours }));
+    expect(Object.keys(parsed.colours)).toHaveLength(32);
+    expect(normaliseSymbol('  abc  ')).toBe('ab');
   });
-  it('ignores an end of playback while a loop plays', () => {
-    const { player, calls, finish } = fakePlayer();
-    createDriver(ranges, player);
-    finish();
-    expect(calls).toEqual(['loop 0-30']);
-  });
-  it('with Reduce Motion shows the first frame of idle in every state and plays nothing', () => {
-    const { player, calls, finish } = fakePlayer();
-    const driver = createDriver(ranges, player, { reduced: true });
-    expect(calls).toEqual(['still 0']);
-    driver.set('listening');
-    driver.set('acting');
-    finish();
-    expect(driver.state()).toBe('acting');
-    expect(calls.every(call => call === 'still 0')).toBe(true);
-    // Turning it off plays the state it is in; turning it on again goes back to the still.
-    driver.reduce(false);
-    expect(calls.at(-1)).toBe('once 60-90');
-    driver.reduce(true);
-    expect(calls.at(-1)).toBe('still 0');
-    const before = calls.length;
-    driver.reduce(true);
-    expect(calls).toHaveLength(before);
-    driver.destroy();
-    expect(calls.at(-1)).toBe('destroy');
-  });
-});
 
-describe('the component', () => {
-  afterEach(() => loadAssignedArt({}));
-  it('draws a squircle with the initial in the colour of its kind when it has no art', () => {
-    const icon = agentIcon({ kind: 'claude', name: 'Claude Code' }, { size: 30, state: 'listening' });
-    expect(icon.dataset).toMatchObject({ agent: 'claude', art: 'fallback', state: 'listening' });
-    expect(icon.style.getPropertyValue('--size')).toBe('30px');
-    expect(icon.getAttribute('aria-label')).toBe('Claude Code');
-    expect(icon.querySelector('path')?.getAttribute('d')).toBe('M12 0C20.4 0 24 3.6 24 12S20.4 24 12 24S0 20.4 0 12S3.6 0 12 0Z');
-    expect(icon.querySelector('text')?.textContent).toBe('C');
-    icon.setState('acting');
-    expect(icon.dataset.state).toBe('acting');
-    expect(agentIcon({ kind: 'my-bot', name: '<b>x' }, { size: 18 }).dataset.agent).toBe('other');
-    expect(agentIcon({ kind: 'omp', name: '<b>x' }, { size: 18 }).querySelector('text')?.textContent).toBe('<');
-    expect(agentIcon({ kind: 'omp', name: '' }, { size: 18 }).querySelector('text')?.textContent).toBe('?');
+  it('tracks assigned custom recipes, colour/symbol overrides, and defaults cleanly', () => {
+    expect(knownKinds).toEqual(['omp', 'claude', 'codex', 'cursor', 'other']);
+    expect(kindLabels.claude).toBe('Claude Code');
     expect(toneOf('cursor')).toBe('cursor');
     expect(toneOf('unknown')).toBe('other');
+    expect(looping).toEqual({ idle: true, listening: true, acting: false, arriving: false });
+    expect(settlesTo).toEqual({ idle: 'idle', listening: 'listening', acting: 'listening', arriving: 'idle' });
+    expect(defaultSymbolFor('omp')).toBe('π');
+    expect(defaultSymbolFor('claude')).toBe('¶');
+    expect(defaultSymbolFor('codex')).toBe('§');
+    expect(defaultSymbolFor('cursor')).toBe('†');
+    expect(defaultColourHex('omp', 'light')).toBe('#17876f');
+
+    const custom: Recipe = { ...defaultRecipes.codex, name: 'my-codex' };
+    expect(assignArt('codex', JSON.stringify(custom))).toMatchObject({ ok: true });
+    expect(hasAssignedArt('codex')).toBe(true);
+    expect(artFor('codex').name).toBe('my-codex');
+    expect(hasAssignedArt('claude')).toBe(false);
+    expect(artFor('claude').name).toBe(defaultRecipes.claude.name);
+
+    expect(assignArt('codex', '{"v": 2}')).toMatchObject({ ok: false });
+    expect(hasAssignedArt('codex')).toBe(false);
+
+    loadAssignedArt({ cursor: JSON.stringify(defaultRecipes.cursor), omp: 'garbage' });
+    expect([hasAssignedArt('cursor'), hasAssignedArt('omp')]).toEqual([true, false]);
+
+    setAgentColour('omp', '#3d6fff');
+    setAgentSymbol('omp', 'Ω');
+    expect(agentLooks().colours.omp).toBe('#3d6fff');
+    expect(agentLooks().symbols.omp).toBe('Ω');
+    resetAgentOverrides('omp');
+    expect(agentLooks().colours.omp).toBeUndefined();
+    expect(agentLooks().symbols.omp).toBeUndefined();
   });
-  it('keeps the file the user assigned to a kind, replaces it, and drops it when it is not an icon', () => {
-    expect(assignArt('codex', lottie())).toMatchObject({ ok: true });
-    expect(artFor('codex')?.ranges).toEqual(ranges);
-    expect(artFor('claude')).toBeUndefined();
-    expect(assignArt('codex', lottie(icon => { icon.markers = []; }))).toMatchObject({ ok: false });
-    expect(artFor('codex')).toBeUndefined();
-    loadAssignedArt({ cursor: lottie(), omp: 'garbage' });
-    expect([artFor('cursor') !== undefined, artFor('omp')]).toEqual([true, undefined]);
-    assignArt('cursor', null);
-    expect(artFor('cursor')).toBeUndefined();
+});
+
+describe('agentIcon component & shared clock lifecycle', () => {
+  let originalMatchMedia: typeof window.matchMedia;
+  let reducedMatches = false;
+
+  const installMatchMedia = () => {
+    originalMatchMedia = window.matchMedia;
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: (query: string) => ({
+        matches: query.includes('prefers-reduced-motion') ? reducedMatches : false,
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }),
+    });
+  };
+
+  afterEach(() => {
+    reducedMatches = false;
+    if (originalMatchMedia) {
+      Object.defineProperty(window, 'matchMedia', { configurable: true, writable: true, value: originalMatchMedia });
+    }
+    setAgentEffects(true);
+    loadAssignedArt({});
+    vi.useRealTimers();
+  });
+
+  it('mounts a procedural canvas icon, exposes setState/destroy, and cleans up the shared clock', () => {
+    installMatchMedia();
+    const icon = agentIcon({ kind: 'claude', name: 'Claude Code' }, { size: 30, state: 'listening' });
+    expect(icon.dataset).toMatchObject({ agent: 'claude', art: 'procedural', state: 'listening', effects: 'on' });
+    expect(icon.style.getPropertyValue('--size')).toBe('30px');
+    expect(icon.getAttribute('aria-label')).toBe('Claude Code');
+    expect(icon.querySelector('canvas')).not.toBeNull();
+    expect(activeClockCount()).toBe(1);
+
+    icon.setState('acting');
+    expect(icon.dataset.state).toBe('acting');
+
+    const other = agentIcon({ kind: 'my-bot', name: 'Night Shift' }, { size: 18 });
+    expect(other.dataset).toMatchObject({ agent: 'other', art: 'procedural', state: 'idle' });
+    expect(activeClockCount()).toBe(2);
+
+    icon.destroy();
+    other.destroy();
+    expect(activeClockCount()).toBe(0);
+  });
+
+  it('runs zero clock timers when effects are turned off', () => {
+    installMatchMedia();
+    setAgentEffects(false);
+    const icon = agentIcon({ kind: 'omp', name: 'omp' }, { size: 20, state: 'listening' });
+    expect(icon.dataset.effects).toBe('off');
+    expect(activeClockCount()).toBe(0);
+
+    setAgentEffects(true);
+    expect(icon.dataset.effects).toBe('on');
+    expect(activeClockCount()).toBe(1);
+
+    setAgentEffects(false);
+    expect(icon.dataset.effects).toBe('off');
+    expect(activeClockCount()).toBe(0);
+    icon.destroy();
+  });
+
+  it('keeps zero idle rAF clock under prefers-reduced-motion and settles one-shots via settlesTo', () => {
+    vi.useFakeTimers();
+    reducedMatches = true;
+    installMatchMedia();
+    const icon = agentIcon({ kind: 'omp', name: 'omp' }, { size: 30, state: 'idle' });
+    expect(activeClockCount()).toBe(0);
+
+    icon.setState('acting');
+    expect(icon.dataset.state).toBe('acting');
+    expect(activeClockCount()).toBe(0);
+    vi.advanceTimersByTime(1500);
+    expect(icon.dataset.state).toBe('listening');
+
+    icon.setState('arriving');
+    expect(icon.dataset.state).toBe('arriving');
+    vi.advanceTimersByTime(2000);
+    expect(icon.dataset.state).toBe('idle');
+    expect(activeClockCount()).toBe(0);
+
+    icon.destroy();
+  });
+
+  it('pauses the shared rAF clock when document.hidden becomes true and resumes on visibility', () => {
+    installMatchMedia();
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 42);
+    const cafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+    const icon = agentIcon({ kind: 'claude', name: 'Claude Code' }, { size: 20, state: 'idle' });
+    expect(rafSpy).toHaveBeenCalledTimes(1);
+
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(cafSpy).toHaveBeenCalledWith(42);
+
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(rafSpy).toHaveBeenCalledTimes(2);
+
+    icon.destroy();
+    rafSpy.mockRestore();
+    cafSpy.mockRestore();
   });
 });

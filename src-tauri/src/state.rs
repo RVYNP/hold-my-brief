@@ -365,7 +365,7 @@ pub struct SavedState {
     pub path_ids: HashMap<String, String>,
     /// Whether the local per-user agent control socket (`hmb` CLI) is enabled. Defaults to true.
     pub control_enabled: bool,
-    /// The Lottie icon assigned to each agent kind: the name of its file in `agent-icons/` beside the state file (src/agent_icons.rs).
+    /// The Marker Kit recipe JSON assigned to each agent kind: the name of its file in `agent-icons/` beside the state file (src/agent_icons.rs).
     pub agent_icons: HashMap<String, String>,
     #[serde(skip_serializing)]
     pub library: Library,

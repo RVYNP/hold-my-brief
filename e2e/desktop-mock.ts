@@ -18,7 +18,7 @@ declare global {
     /** The `paths` of every `prefetch_documents` call the reader made, in order. */
     __mockPrefetch: string[][];
     /** Every `control_area` (the PNG as byte values, and what says where on the page it is) the reader sent, in order. */
-    /** The Lottie files assigned to agent kinds (`agent_icons`, `set_agent_icon`, `reset_agent_icon` keep them here) and the file `choose_agent_icon` hands over next (`null`: the dialog is cancelled; a string: that file's text; `{ error }`: the reason the native side refuses it). */
+    /** The Marker Kit recipe JSON files assigned to agent kinds (`agent_icons`, `set_agent_icon`, `reset_agent_icon` keep them here) and the file `choose_agent_icon` hands over next (`null`: the dialog is cancelled; a string: that file's text; `{ error }`: the reason the native side refuses it). */
     __mockAgentIcons: Record<string, string>;
     __mockChosenIcon: { name: string; text: string } | { error: string } | null;
     __mockAreas: { png: number[]; meta: { paneId: string; path: string; title: string; page?: number; box: { x: number; y: number; w: number; h: number } } }[];

@@ -1,87 +1,66 @@
-# Agent icons: the file contract
+# Agent icons: the Marker Kit recipe contract
 
-Each kind of agent (`omp`, `claude`, `codex`, `cursor`, `other`) can have an animated icon, authored as a **Lottie** animation (exported from
-Cavalry or After Effects with Bodymovin/LottieFiles) and saved as one `.json` file. The app bundles the icons of the known kinds in
-`src/assets/agents/<kind>.json`, and the user can assign any file that follows this page to a kind in **Settings → Agent control → Icons**.
-Until a kind has art, the app draws a squircle in the agent's colour with its initial.
+Each kind of agent (`omp`, `claude`, `codex`, `cursor`, `other`, `unknown`) has a **procedural Canvas 2D marker** defined as a typed JSON *recipe* (`v: 1`). Built-in recipes live in `src/marker-kit/defaults.ts`, and users can customize per-agent colour, symbol, global visual effects, or import custom Marker Kit JSON recipes in **Settings → Agent control → Icons**.
 
-The icon is drawn at **18, 20, 30 and 34 px**.
+Icons are rendered at **18, 20, 30 and 34 px** on the device pixel grid (Retina `dpr: 2` → `0.5 css px` cells) using the app's own dither maps (`src/procedural-cover.ts`: blue noise, Bayer 4, Bayer 8) and OKLCH palette derivation.
 
-## The file
+## The recipe file (`v: 1`)
 
-| | |
+```jsonc
+{
+  "v": 1,
+  "name": "my-marker",
+  "kind": "omp",
+  "symbol": "π",
+  "layers": [
+    { "id": "palette", "type": "palette", "attrs": {} },
+    { "id": "motion", "type": "motion", "attrs": { "preset": "snap" } },
+    { "id": "card", "type": "card", "attrs": {} },
+    { "id": "surface", "type": "surface", "attrs": { "foil": 1.15, "foilStyle": "holo", "foilScope": "all" } },
+    { "id": "ring", "type": "ring", "attrs": { "form": "rosewindow", "fold": 3, "reach": 0.44 } },
+    { "id": "face", "type": "face", "attrs": { "shape": "squircle", "radius": 0.5, "bevel": 0.6, "elevation": 0.55 } },
+    { "id": "symbol", "type": "symbol", "attrs": { "fit": 0.66, "render": "vector" } }
+  ]
+}
+```
+
+| Rule | Value |
 | --- | --- |
-| Artboard | **96 × 96**, starting at frame 0 (`ip` = 0), any frame rate |
-| Silhouette | a **squircle** (the shape of the fallback, below), solid, so the icon sits with the others |
-| Readable at 18 px | a solid silhouette; **no stroke or gap thinner than 4 px at 96** (it would be under 1 px at 18) |
-| Size | **at most 512 KB** |
-| Images | none needed. If you use any, only **PNG or WebP embedded in the file** as base64 data. Nothing external: no linked image, audio or font file |
-| Expressions | **none**. The player has no expression engine, and an expression in a file is ignored, never run |
-| Text | outline it. A font that loads from outside the file is refused |
-| Format | Lottie JSON. A `.lottie` (dotLottie) archive is not supported |
+| Format | Marker Kit JSON (`v: 1`, `layers[]`), at most **512 KB** |
+| Layers | Ordered draw stack (bottom to top): `palette`, `motion`, `card`, `surface`, `face` (required), `symbol`, plus any number of `ring` and `tails` layers |
+| Singleton layers | At most one each of `palette`, `motion`, `card`, `surface`, `face`, `symbol` |
+| Face silhouettes | `squircle` (rounded-box / circle at `radius: 0.5`), `diamond`, `hex`, `oct`, `pill`, `shield` with optional `bevel` and `elevation` cast shadow |
+| Surface effects | `blue` / `bayer4` / `bayer8` dither, `glow`, `scanlines`, `trail`, and foil finishes (`sheen`, `holo`, `metallic`, `prism`, `glitter`) with `foilScope` (`face` / `all`), `foilIdle`, and `foilSparkle` |
+| Validation | `src/marker-kit/recipe.ts` (`validate()`) checks types, ranges, enums, and `auto` nulls; `src-tauri/src/agent_icons.rs` repeats structural validation before saving |
 
-The squircle of the fallback, on a 24-unit canvas (multiply by 4 for the 96 artboard):
-`M12 0C20.4 0 24 3.6 24 12S20.4 24 12 24S0 20.4 0 12S3.6 0 12 0Z`.
+## The four states
 
-## The four states: markers
-
-The timeline carries **four markers**, named exactly (lower case) and each at least one frame long. The marker's start and length are the frames
-that state plays; the rest of the timeline is never shown.
-
-| Marker | Used when | Plays |
+| State | Used when | Playback |
 | --- | --- | --- |
 | `idle` | the agent is connected and quiet | **loops** |
-| `listening` | the agent waits for what the user does (`hmb events`) | **loops** |
-| `acting` | the agent just changed the screen (`show`, `brief`, `goto`, …) | **once**, then goes to `listening` |
-| `arriving` | the agent just appeared | **once**, then goes to `idle` |
+| `listening` | the agent waits for user input (`hmb events`) | **loops** |
+| `acting` | the agent just changed the screen (`show`, `brief`, `goto`, …) | **once**, then settles to `listening` |
+| `arriving` | the agent just appeared | **once**, then settles to `idle` |
 
-Make the end of each looping marker match its start, so the loop does not jump.
+- **Reduce Motion (`prefers-reduced-motion: reduce`):** Zero idle clock; icons render static held frames, and one-shots settle automatically after their state duration.
+- **Effects off (Settings → Agent effects):** Draws only the solid face silhouette in `base` colour and the symbol, with zero animation timers.
+- **Background pause:** The shared `requestAnimationFrame` clock pauses automatically when `document.hidden` is true, and freezes loops when the window is inactive.
 
-**The first frame of `idle` is the still.** With Reduce Motion on (the system setting `prefers-reduced-motion`), the icon shows that one frame in
-every state and never animates. Design it as the finished, resting icon.
+## Colours and symbols
 
-In After Effects add the markers on a layer's or the composition's timeline (Layer → Add Marker; the marker's *comment* is its name, its *duration*
-is its length) and tick **Export markers** in Bodymovin. In the JSON they are `markers: [{ "cm": "idle", "tm": 0, "dr": 30 }, …]`.
+Default marks are derived in OKLCH to maintain `≥ 3:1` against the worst light/dark theme wash, and `symbol` automatically chooses white or `#14120f` by minimum contrast across the face tones (`target 4.5:1`, `floor 3:1`):
 
-## Colour: `.tint` and `.fg`
-
-Two layer names are special. Name a layer (or a shape group inside one) so that the name **starts with** one of these, followed by nothing, a
-space or a separator:
-
-| Name starts with | The layer's fills and strokes take |
-| --- | --- |
-| `.tint` (`.tint`, `.tint body`, `.tint-ring`) | the agent's colour (`--a`) |
-| `.fg` (`.fg`, `.fg eyes`) | the theme's foreground colour (`--fg`) |
-
-Everything else keeps the colours in the file. Use plain solid fills and strokes on these layers: a gradient is replaced by the one colour. A fill
-or stroke that the file does not have is not added. Layer opacity and animation still apply. `.tinted` and `.fgx` do not match.
-
-How it works: lottie-web draws each layer as an SVG `<g>` and puts the layer's `cl` field on it as its class; it never writes the layer's name
-(`nm`) into the page. When the app loads a file it copies a name starting `.tint` or `.fg` into `cl` (`tint`, `fg`), keeping any class the exporter
-already wrote, in layers, in precompositions and in shape groups. A stylesheet then colours `.tint` and `.fg`. Check your export: the layer's `nm`
-in the JSON must be the name you gave it.
-
-The agent colours, light and dark (also the CSS tokens `--agent-<kind>`):
-
-| Kind | Light | Dark |
-| --- | --- | --- |
-| `omp` | `#17876f` teal | `#62d3b6` |
-| `claude` (Claude Code) | `#4e62cc` periwinkle | `#a3b0ff` |
-| `codex` | `#b0620f` amber | `#f0a458` |
-| `cursor` | `#8447b4` violet | `#d0a0f0` |
-| `other` (and any kind `hmb` does not know) | `#6a6878` grey | `#aeacbb` |
-
-Draw the art so that `.tint` shapes read on both a light and a dark page, and leave the rest in colours that do too, or use `.fg`.
-
-## What the app refuses
-
-**Choose file…** checks the file and says why when it refuses; nothing is assigned then. A file is refused when it is over 512 KB, is not valid
-JSON or not a Lottie animation, links an image, audio or font from outside the file (or embeds anything but base64 PNG or WebP), or lacks any
-of the four markers (or has one twice, or with no length). The file is then copied into the app's data folder, so moving or deleting the original
-changes nothing. **Reset** forgets it and deletes the copy. Assignments are saved per kind.
+| Kind | Default symbol | Light mark | Dark mark |
+| --- | --- | --- | --- |
+| `omp` | `π` | `#17876f` teal | `#62d3b6` |
+| `claude` (Claude Code) | `¶` | `#4e62cc` periwinkle | `#a3b0ff` |
+| `codex` | `§` | `#b55f00` amber (warm recipe override; base preset `#a96600`) | `#e39842` |
+| `cursor` | `†` | `#568131` moss | `#8dbb6a` |
+| `other` | first letter of agent name | `#c2456b` rose | `#f77f9e` |
+| `unknown` | `∴` | `#6a6c74` slate | `#a8aab3` |
 
 ## For developers
 
-`src/agent-appearance.ts`: `agentIcon(agent, { size, state })` returns the element (`setState(state)`, `destroy()`); `validateIconFile(text)` is the
-check above (the native side, `src-tauri/src/agent_icons.rs`, repeats it before writing). The player is lottie-web's light SVG build
-(`lottie-web/build/player/lottie_light`), which has no expression support: its expression hook is empty and nothing in the app installs one.
+- `src/marker-kit/`: full recipe schema, validator, composer (`Marker`), all layer modules, and bundled defaults (`src/marker-kit/defaults.ts`).
+- `src/agent-appearance.ts`: `agentIcon(agent, { size, state })` returns an `HTMLElement` with `setState(state)` and `destroy()`, backed by a single shared clock. Accepts `{ kind, name, terminal, pid, siblingIndex }`.
+- `src-tauri/src/agent_icons.rs`: persists per-kind custom recipe JSON files under the app data folder and validates them before writing.
