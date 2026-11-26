@@ -1,9 +1,11 @@
-// Live movement preview for preview/marker-kit-full:
+// Live movement & visual-indication preview for preview/marker-kit-full:
 // - 20 px right-edge agent dock (30 px pitch)
-// - Format-aware 30 px flying/gliding agent marker that anchors to real PDF page margins &
-//   search highlights, EPUB iframes & highlights, Image frame corners, and Markdown columns,
-//   tracking live scroll / zoom / resize while landed.
-import { agentIcon, type AgentIconElement, type IconState } from './agent-appearance';
+// - Format-aware 30 px flying/gliding agent marker anchored to real PDF / EPUB / Image / MD regions
+// - Live 3-way visual indication switcher:
+//     1. 'bracket' — Editorial Margin Bracket + dashed hairline tether + ← Back
+//     2. 'dither'  — Pixel-Art Corner Reticle + subtle 2×2 Bayer wash + ← Back
+//     3. 'halo'    — Brief Focus Halo pulse that settles to a quiet hairline + ← Back
+import { agentIcon, toneOf, type AgentIconElement, type IconState } from './agent-appearance';
 import type { AgentAction, AgentEntry } from './control';
 import type { Format } from './types';
 
@@ -19,6 +21,8 @@ export interface ActiveSurfaceInfo {
   positionLabel(): string | undefined;
 }
 
+type IndicatorStyle = 'bracket' | 'dither' | 'halo';
+
 const SHOWCASE_CAST: { kind: string; name: string }[] = [
   { kind: 'omp', name: 'omp' },
   { kind: 'claude', name: 'Claude Code' },
@@ -31,15 +35,20 @@ const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
 const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
+interface BoxRect { left: number; top: number; width: number; height: number }
+
 interface ResolvedAnchor {
+  /** Center coordinate where the 30 px agent icon lands. */
   x: number;
   y: number;
+  /** The document passage / region the agent is pointing at. */
+  target: BoxRect;
+  /** Which side of `target` the icon landed on. */
+  side: 'right' | 'left';
   badge: string;
-  /** True when the anchor sits near the right side of the window, so the label flips to its left. */
   labelLeft: boolean;
 }
 
-/** Finds all accessible same-origin iframes inside a foliate-view (including its shadowRoot). */
 function collectEpubIframes(host: HTMLElement): HTMLIFrameElement[] {
   const out: HTMLIFrameElement[] = [];
   const pushFrom = (root: ParentNode | null | undefined) => {
@@ -56,7 +65,6 @@ function collectEpubIframes(host: HTMLElement): HTMLIFrameElement[] {
   return out;
 }
 
-/** Computes a clean landing coordinate anchored to the active document's real surface or search highlight. */
 function resolveDocumentAnchor(surface: ActiveSurfaceInfo, stopIdx: number): ResolvedAnchor {
   const host = surface.host();
   const fmt = surface.format();
@@ -65,34 +73,41 @@ function resolveDocumentAnchor(surface: ActiveSurfaceInfo, stopIdx: number): Res
   const vh = window.innerHeight;
 
   if (!host || !fmt) {
-    // Home screen / no open document: land cleanly along the upper-right workspace area
     const stops = [
-      { x: Math.max(140, vw * 0.72), y: Math.max(115, vh * 0.25) },
-      { x: Math.max(140, vw * 0.30), y: Math.max(150, vh * 0.45) },
-      { x: Math.max(140, vw * 0.68), y: Math.max(180, vh * 0.65) },
+      { x: Math.max(180, vw * 0.72), y: Math.max(125, vh * 0.26) },
+      { x: Math.max(180, vw * 0.34), y: Math.max(160, vh * 0.46) },
+      { x: Math.max(180, vw * 0.68), y: Math.max(190, vh * 0.66) },
     ];
     const p = stops[stopIdx % stops.length];
-    return { x: p.x, y: p.y, badge: 'home', labelLeft: p.x > vw - 220 };
+    return {
+      x: p.x,
+      y: p.y,
+      target: { left: p.x - 170, top: p.y - 26, width: 140, height: 52 },
+      side: 'right',
+      badge: 'Home',
+      labelLeft: p.x > vw - 250,
+    };
   }
 
   const pane = host.getBoundingClientRect();
   const safeLeft = Math.max(28, pane.left + 28);
-  const safeRight = Math.min(pane.right - 28, vw - 92);
+  const safeRight = Math.min(pane.right - 28, vw - 96);
   const safeTop = Math.max(62, pane.top + 34);
-  const safeBottom = Math.min(pane.bottom - 36, vh - 46);
+  const safeBottom = Math.min(pane.bottom - 38, vh - 46);
 
-  const finalize = (x: number, y: number, badge: string): ResolvedAnchor => {
+  const finalize = (x: number, y: number, target: BoxRect, badge: string): ResolvedAnchor => {
     const cx = clamp(x, safeLeft, Math.max(safeLeft, safeRight));
     const cy = clamp(y, safeTop, Math.max(safeTop, safeBottom));
-    return { x: cx, y: cy, badge, labelLeft: cx > vw - 230 };
+    const targetCx = target.left + target.width / 2;
+    const side: 'right' | 'left' = cx >= targetCx ? 'right' : 'left';
+    return { x: cx, y: cy, target, side, badge, labelLeft: cx > vw - 260 };
   };
 
-  const vFracs = [0.22, 0.50, 0.74];
+  const vFracs = [0.24, 0.50, 0.74];
   const vFrac = vFracs[stopIdx % vFracs.length];
 
   // --- 1. PDF ---
   if (fmt === 'pdf') {
-    // Priority 1: active search highlight (.search-marker)
     const markers = Array.from(host.querySelectorAll<HTMLElement>('.search-marker'));
     const visibleHit = markers.find(m => {
       const r = m.getBoundingClientRect();
@@ -102,11 +117,11 @@ function resolveDocumentAnchor(surface: ActiveSurfaceInfo, stopIdx: number): Res
       const hr = visibleHit.getBoundingClientRect();
       const page = visibleHit.closest<HTMLElement>('.pdf-page');
       const pr = page?.getBoundingClientRect();
-      const gutterX = pr && pr.right + 22 <= safeRight ? pr.right + 20 : hr.right + 22;
-      return finalize(gutterX, hr.top + hr.height / 2, `PDF highlight${posLabel ? ` · ${posLabel}` : ''}`);
+      const target: BoxRect = { left: hr.left - 3, top: hr.top - 3, width: hr.width + 6, height: Math.max(18, hr.height + 6) };
+      const gutterX = pr && pr.right + 26 <= safeRight ? pr.right + 24 : hr.right + 28;
+      return finalize(gutterX, hr.top + hr.height / 2, target, `PDF match${posLabel ? ` · ${posLabel}` : ''}`);
     }
 
-    // Priority 2: visible .pdf-page (perch cleanly in outer paper margin, never over page text)
     const pages = Array.from(host.querySelectorAll<HTMLElement>('.pdf-page'));
     let bestPage: HTMLElement | undefined;
     let bestOverlap = -1;
@@ -117,25 +132,34 @@ function resolveDocumentAnchor(surface: ActiveSurfaceInfo, stopIdx: number): Res
     }
     if (bestPage) {
       const pr = bestPage.getBoundingClientRect();
-      const visTop = Math.max(pr.top, safeTop);
-      const visBot = Math.min(pr.bottom, safeBottom);
+      const visTop = Math.max(pr.top + 28, safeTop);
+      const visBot = Math.min(pr.bottom - 28, safeBottom);
       const y = visTop + Math.max(0, visBot - visTop) * vFrac;
-      // Prefer right outer gutter; if zoomed wide, use left gutter; if full-bleed, tuck neatly inside right edge
+      const insetX = Math.min(42, pr.width * 0.08);
+      const tLeft = Math.max(safeLeft + 8, pr.left + insetX);
+      const tRight = Math.min(safeRight - 28, pr.right - insetX);
+      const bandH = Math.min(78, Math.max(44, (visBot - visTop) * 0.16));
+      const target: BoxRect = {
+        left: tLeft,
+        top: clamp(y - bandH / 2, safeTop, Math.max(safeTop, safeBottom - bandH)),
+        width: Math.max(80, tRight - tLeft),
+        height: bandH,
+      };
       const rightGutter = safeRight - pr.right;
       const leftGutter = pr.left - safeLeft;
       const x =
-        rightGutter >= 24 ? pr.right + 20 :
-        leftGutter >= 24 ? pr.left - 20 :
+        rightGutter >= 26 ? pr.right + 22 :
+        leftGutter >= 26 ? pr.left - 22 :
         safeRight - 8;
-      return finalize(x, y, `PDF margin${posLabel ? ` · ${posLabel}` : ''}`);
+      return finalize(x, target.top + target.height / 2, target, posLabel ? `PDF · ${posLabel}` : 'PDF');
     }
-    return finalize(safeRight - 10, safeTop + (safeBottom - safeTop) * vFrac, 'PDF');
+    const y = safeTop + (safeBottom - safeTop) * vFrac;
+    return finalize(safeRight - 10, y, { left: safeLeft + 24, top: y - 28, width: Math.max(100, safeRight - safeLeft - 64), height: 56 }, 'PDF');
   }
 
   // --- 2. EPUB ---
   if (fmt === 'epub') {
     const iframes = collectEpubIframes(host);
-    // Priority 1: search-hit inside accessible iframe
     for (const iframe of iframes) {
       const ir = iframe.getBoundingClientRect();
       if (ir.width <= 0 || ir.height <= 0 || ir.right < pane.left || ir.left > pane.right) continue;
@@ -143,25 +167,29 @@ function resolveDocumentAnchor(surface: ActiveSurfaceInfo, stopIdx: number): Res
         const hit = iframe.contentDocument?.querySelector<HTMLElement>('mark.search-hit');
         if (hit) {
           const hr = hit.getBoundingClientRect();
-          const vx = ir.left + hr.right + 22;
-          const vy = ir.top + hr.top + hr.height / 2;
-          return finalize(Math.min(vx, ir.right + 18), vy, `EPUB highlight${posLabel ? ` · ${posLabel}` : ''}`);
+          const target: BoxRect = { left: ir.left + hr.left - 3, top: ir.top + hr.top - 3, width: hr.width + 6, height: Math.max(20, hr.height + 6) };
+          return finalize(Math.min(ir.right + 20, target.left + target.width + 28), target.top + target.height / 2, target, `EPUB match${posLabel ? ` · ${posLabel}` : ''}`);
         }
       } catch {
-        // Cross-origin frame (shouldn't happen for sanitized EPUBs); fall through cleanly
+        // Ignore cross-origin frame
       }
     }
-    // Priority 2: visible EPUB iframe reading margin
     const visibleFrame = iframes.find(f => {
       const r = f.getBoundingClientRect();
       return r.width > 40 && r.height > 40 && r.right > pane.left && r.left < pane.right;
     });
     const refRect = visibleFrame?.getBoundingClientRect() ?? pane;
-    const visTop = Math.max(refRect.top, safeTop);
-    const visBot = Math.min(refRect.bottom, safeBottom);
+    const visTop = Math.max(refRect.top + 24, safeTop);
+    const visBot = Math.min(refRect.bottom - 24, safeBottom);
     const y = visTop + Math.max(0, visBot - visTop) * vFrac;
-    const x = refRect.right + 18 <= safeRight ? refRect.right + 16 : safeRight - 8;
-    return finalize(x, y, `EPUB margin${posLabel ? ` · ${posLabel}` : ''}`);
+    const target: BoxRect = {
+      left: Math.max(safeLeft + 12, refRect.left + 28),
+      top: y - 30,
+      width: Math.max(90, Math.min(safeRight - 36, refRect.right - 28) - Math.max(safeLeft + 12, refRect.left + 28)),
+      height: 60,
+    };
+    const x = refRect.right + 20 <= safeRight ? refRect.right + 18 : safeRight - 8;
+    return finalize(x, y, target, posLabel ? `EPUB · ${posLabel}` : 'EPUB');
   }
 
   // --- 3. IMAGE ---
@@ -173,17 +201,18 @@ function resolveDocumentAnchor(surface: ActiveSurfaceInfo, stopIdx: number): Res
       const visR = Math.min(ir.right, safeRight);
       const visT = Math.max(ir.top, safeTop);
       const visB = Math.min(ir.bottom, safeBottom);
-      // Perch cleanly on outer corners of the image frame, never blocking center subject
-      const corners = [
-        { x: ir.right + 18 <= safeRight ? ir.right + 16 : visR - 14, y: visT + 18, name: 'top-right' },
-        { x: ir.right + 18 <= safeRight ? ir.right + 16 : visR - 14, y: visB - 18, name: 'bottom-right' },
-        { x: ir.left - 18 >= safeLeft ? ir.left - 16 : visL + 14, y: visT + 18, name: 'top-left' },
-        { x: ir.left - 18 >= safeLeft ? ir.left - 16 : visL + 14, y: visB - 18, name: 'bottom-left' },
+      const rw = Math.max(64, (visR - visL) * 0.36);
+      const rh = Math.max(54, (visB - visT) * 0.34);
+      const regions = [
+        { target: { left: visR - rw - 16, top: visT + 16, width: rw, height: rh }, x: ir.right + 22 <= safeRight ? ir.right + 20 : visR - 14, y: visT + 16 + rh * 0.35, name: 'top-right' },
+        { target: { left: visR - rw - 16, top: visB - rh - 16, width: rw, height: rh }, x: ir.right + 22 <= safeRight ? ir.right + 20 : visR - 14, y: visB - 16 - rh * 0.35, name: 'bottom-right' },
+        { target: { left: visL + 16, top: visT + 16, width: rw, height: rh }, x: ir.left - 22 >= safeLeft ? ir.left - 20 : visL + 14, y: visT + 16 + rh * 0.35, name: 'top-left' },
+        { target: { left: visL + 16, top: visB - rh - 16, width: rw, height: rh }, x: ir.left - 22 >= safeLeft ? ir.left - 20 : visL + 14, y: visB - 16 - rh * 0.35, name: 'bottom-left' },
       ];
-      const c = corners[stopIdx % corners.length];
-      return finalize(c.x, c.y, `Image ${c.name}`);
+      const r = regions[stopIdx % regions.length];
+      return finalize(r.x, r.y, r.target, `Image · ${r.name}`);
     }
-    return finalize(safeRight - 14, safeTop + 20, 'Image');
+    return finalize(safeRight - 14, safeTop + 36, { left: safeLeft + 40, top: safeTop + 16, width: 140, height: 90 }, 'Image');
   }
 
   // --- 4. MARKDOWN / TEXT ---
@@ -193,15 +222,25 @@ function resolveDocumentAnchor(surface: ActiveSurfaceInfo, stopIdx: number): Res
     if (hr.bottom >= pane.top && hr.top <= pane.bottom) {
       const col = host.querySelector<HTMLElement>('.reader-text-content');
       const cr = col?.getBoundingClientRect();
-      const x = cr && cr.right + 20 <= safeRight ? cr.right + 18 : hr.right + 20;
-      return finalize(x, hr.top + hr.height / 2, `${fmt.toUpperCase()} highlight`);
+      const target: BoxRect = { left: hr.left - 3, top: hr.top - 3, width: hr.width + 6, height: Math.max(20, hr.height + 6) };
+      const x = cr && cr.right + 24 <= safeRight ? cr.right + 22 : hr.right + 26;
+      return finalize(x, hr.top + hr.height / 2, target, `${fmt.toUpperCase()} match`);
     }
   }
   const col = host.querySelector<HTMLElement>('.reader-text-content');
   const cr = col?.getBoundingClientRect();
-  const x = cr && cr.right + 22 <= safeRight ? cr.right + 18 : safeRight - 10;
-  const y = safeTop + (safeBottom - safeTop) * vFrac;
-  return finalize(x, y, `${fmt.toUpperCase()} gutter`);
+  const blocks = col ? Array.from(col.querySelectorAll<HTMLElement>('p, h1, h2, h3, li, blockquote, pre')).filter(el => {
+    const r = el.getBoundingClientRect();
+    return r.height >= 16 && r.bottom >= safeTop && r.top <= safeBottom;
+  }) : [];
+  const chosen = blocks.length > 0 ? blocks[Math.min(blocks.length - 1, Math.floor(blocks.length * vFrac))] : undefined;
+  const br = chosen?.getBoundingClientRect();
+  const y = br ? br.top + Math.min(br.height / 2, 32) : safeTop + (safeBottom - safeTop) * vFrac;
+  const target: BoxRect = br
+    ? { left: br.left - 4, top: Math.max(safeTop, br.top - 2), width: br.width + 8, height: Math.min(br.height + 4, 110) }
+    : { left: (cr?.left ?? safeLeft + 24), top: y - 24, width: (cr?.width ?? Math.max(120, safeRight - safeLeft - 60)), height: 48 };
+  const x = cr && cr.right + 26 <= safeRight ? cr.right + 22 : safeRight - 10;
+  return finalize(x, y, target, `${fmt.toUpperCase()}`);
 }
 
 export function mountAgentPresencePreview(
@@ -220,16 +259,43 @@ export function mountAgentPresencePreview(
   const controls = document.createElement('div');
   controls.className = 'agent-preview-controls';
 
-  // 2. Flying / gliding 30 px agent carrier overlay
+  const styleControls = document.createElement('div');
+  styleControls.className = 'agent-preview-styles';
+
+  // 2. Document indicator overlay (target bracket / dither reticle / focus halo + leader tether)
+  const indicator = document.createElement('div');
+  indicator.className = 'agent-indicator-layer';
+  indicator.dataset.style = 'bracket';
+  indicator.hidden = true;
+
+  const targetBox = document.createElement('div');
+  targetBox.className = 'agent-target-box';
+  targetBox.innerHTML = '<i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i>';
+
+  const tether = document.createElement('div');
+  tether.className = 'agent-tether';
+
+  indicator.append(targetBox, tether);
+
+  // 3. Flying / gliding 30 px agent carrier + compact pill with ← Back
   const flyer = document.createElement('div');
   flyer.className = 'agent-flyer';
   flyer.hidden = true;
 
-  const flyerLabel = document.createElement('span');
-  flyerLabel.className = 'agent-flyer-label';
+  const flyerCard = document.createElement('div');
+  flyerCard.className = 'agent-flyer-card';
+  const flyerText = document.createElement('span');
+  flyerText.className = 'agent-flyer-text';
+  const backBtn = document.createElement('button');
+  backBtn.type = 'button';
+  backBtn.className = 'agent-flyer-back';
+  backBtn.textContent = '← Back';
+  flyerCard.append(flyerText, backBtn);
 
   const slots = new Map<string, { icon: AgentIconElement; btn: HTMLButtonElement; kind: string; name: string }>();
+  let indicatorStyle: IndicatorStyle = 'bracket';
   let flyerIcon: AgentIconElement | null = null;
+  let flyerKey = '';
   let flyerKind = '';
   let flyerAgentName = '';
   let flyerPos = { x: 0, y: 0 };
@@ -252,7 +318,74 @@ export function mountAgentPresencePreview(
     flyer.classList.toggle('is-label-left', labelLeft);
   };
 
-  // Re-anchor smoothly while the user scrolls, pans, or zooms a PDF / EPUB / Image / MD document
+  const renderIndicator = (anchor: ResolvedAnchor, pulseFresh: boolean) => {
+    const tone = toneOf(flyerKind);
+    indicator.dataset.agent = tone;
+    indicator.dataset.style = indicatorStyle;
+    indicator.dataset.side = anchor.side;
+    flyer.dataset.agent = tone;
+
+    const { left, top, width, height } = anchor.target;
+    targetBox.style.left = `${left.toFixed(1)}px`;
+    targetBox.style.top = `${top.toFixed(1)}px`;
+    targetBox.style.width = `${width.toFixed(1)}px`;
+    targetBox.style.height = `${height.toFixed(1)}px`;
+
+    // Horizontal tether from target edge to icon edge
+    const edgeX = anchor.side === 'right' ? left + width : left;
+    const iconEdgeX = anchor.side === 'right' ? anchor.x - 18 : anchor.x + 18;
+    const tLeft = Math.min(edgeX, iconEdgeX);
+    const tWidth = Math.max(0, Math.abs(iconEdgeX - edgeX));
+    tether.style.left = `${tLeft.toFixed(1)}px`;
+    tether.style.top = `${anchor.y.toFixed(1)}px`;
+    tether.style.width = `${tWidth.toFixed(1)}px`;
+    tether.hidden = tWidth < 4;
+
+    indicator.hidden = false;
+    if (pulseFresh) {
+      indicator.classList.remove('is-active');
+      void indicator.offsetWidth;
+      indicator.classList.add('is-active');
+    } else {
+      indicator.classList.add('is-active');
+    }
+  };
+
+  const dismissToDock = () => {
+    stopDemo();
+    cancelFlight();
+    landed = false;
+    indicator.classList.remove('is-active');
+    indicator.hidden = true;
+    flyerCard.classList.remove('is-shown');
+    if (flyer.hidden || !flyerKey) return;
+
+    const from = { ...flyerPos };
+    const dest = dockOriginFor(flyerKey);
+    const dx = dest.x - from.x;
+    const dy = dest.y - from.y;
+    const start = performance.now();
+    const durMs = 420;
+    flyerIcon?.setState('arriving');
+
+    const step = (now: number) => {
+      const raw = Math.min(1, (now - start) / durMs);
+      const p = easeInOutCubic(raw);
+      applyFlyerPosition(from.x + dx * p, from.y + dy * p - Math.sin(p * Math.PI) * 24, false);
+      if (raw < 1) {
+        flightRaf = requestAnimationFrame(step);
+      } else {
+        flightRaf = null;
+        flyer.hidden = true;
+        flyerIcon?.destroy();
+        flyerIcon = null;
+        highlightActive(undefined);
+      }
+    };
+    flightRaf = requestAnimationFrame(step);
+  };
+  backBtn.onclick = dismissToDock;
+
   const syncLandedPosition = () => {
     if (!landed || flyer.hidden || flightRaf !== null) return;
     if (trackRaf !== null) return;
@@ -261,7 +394,8 @@ export function mountAgentPresencePreview(
       if (!landed || flyer.hidden || flightRaf !== null) return;
       const anchor = resolveDocumentAnchor(surface, landedStopIdx);
       applyFlyerPosition(anchor.x, anchor.y, anchor.labelLeft);
-      flyerLabel.textContent = `${flyerAgentName} · ${anchor.badge}`;
+      renderIndicator(anchor, false);
+      flyerText.textContent = `${flyerAgentName} · ${anchor.badge}`;
     });
   };
   workspace.addEventListener('scroll', syncLandedPosition, true);
@@ -283,13 +417,16 @@ export function mountAgentPresencePreview(
   ) => {
     cancelFlight();
     landed = false;
+    indicator.classList.remove('is-active');
+    indicator.hidden = true;
+
     const key = `${agent.kind}:${agent.name}`;
     const stopIdx = targetIdx++;
     landedStopIdx = stopIdx;
 
     const dest = resolveDocumentAnchor(surface, stopIdx);
     const from =
-      mode === 'glide' && !flyer.hidden && flyerKind === key
+      mode === 'glide' && !flyer.hidden && flyerKey === key
         ? { ...flyerPos }
         : dockOriginFor(key);
 
@@ -304,11 +441,13 @@ export function mountAgentPresencePreview(
       ribbon: 22,
       carryDir,
     });
-    flyerKind = key;
+    flyerKey = key;
+    flyerKind = agent.kind;
     flyerAgentName = agent.name;
-    flyerLabel.textContent = `${agent.name} · ${actionNote ? `${actionNote} · ` : ''}${dest.badge}`;
-    flyerLabel.classList.remove('is-shown');
-    flyer.replaceChildren(flyerIcon, flyerLabel);
+    flyer.dataset.agent = toneOf(agent.kind);
+    flyerText.textContent = `${agent.name} · ${actionNote ? `${actionNote} · ` : ''}${dest.badge}`;
+    flyerCard.classList.remove('is-shown');
+    flyer.replaceChildren(flyerIcon, flyerCard);
     flyer.hidden = false;
     flyer.classList.toggle('is-label-left', dest.labelLeft);
 
@@ -328,7 +467,8 @@ export function mountAgentPresencePreview(
       } else {
         flightRaf = null;
         landed = true;
-        flyerLabel.classList.add('is-shown');
+        renderIndicator(dest, true);
+        flyerCard.classList.add('is-shown');
         flyerIcon?.setState('acting');
         settleTimer = setTimeout(() => {
           flyerIcon?.setState('listening');
@@ -347,14 +487,14 @@ export function mountAgentPresencePreview(
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'agent-preview-item';
-    btn.title = `${agent.name} — click to fly & anchor on active document`;
+    btn.title = `${agent.name} — click to fly & indicate on active document`;
     const icon = agentIcon(agent, { size: 20, state: initialState });
     btn.append(icon);
     btn.onclick = () => {
       stopDemo();
       highlightActive(key);
       icon.setState('acting');
-      flyAgent(agent, flyerKind === key && !flyer.hidden ? 'glide' : 'arrive');
+      flyAgent(agent, flyerKey === key && !flyer.hidden ? 'glide' : 'arrive');
     };
     listEl.append(btn);
     const entry = { icon, btn, kind: agent.kind, name: agent.name };
@@ -396,7 +536,7 @@ export function mountAgentPresencePreview(
   addCtrl('Glide', () => {
     stopDemo();
     const cast = [...slots.values()];
-    const pick = flyerKind ? slots.get(flyerKind) ?? cast[0] : cast[0];
+    const pick = flyerKey ? slots.get(flyerKey) ?? cast[0] : cast[0];
     highlightActive(`${pick.kind}:${pick.name}`);
     pick.icon.setState('acting');
     flyAgent(pick, 'glide');
@@ -406,12 +546,6 @@ export function mountAgentPresencePreview(
     stopDemo();
     for (const s of slots.values()) s.icon.setState('acting');
     flyerIcon?.setState('acting');
-  });
-
-  addCtrl('Listen', () => {
-    stopDemo();
-    for (const s of slots.values()) s.icon.setState('listening');
-    flyerIcon?.setState('listening');
   });
 
   const demoBtn = addCtrl('Loop', () => {
@@ -426,15 +560,41 @@ export function mountAgentPresencePreview(
       const key = `${cur.kind}:${cur.name}`;
       highlightActive(key);
       for (const s of cast) s.icon.setState(s === cur ? 'acting' : s === next ? 'listening' : 'idle');
-      flyAgent(cur, stepIdx % 2 === 1 && flyerKind === key ? 'glide' : 'arrive');
+      flyAgent(cur, stepIdx % 2 === 1 && flyerKey === key ? 'glide' : 'arrive');
       stepIdx++;
     };
     tick();
-    demoTimer = setInterval(tick, 2600);
+    demoTimer = setInterval(tick, 2800);
   }, 'is-accent');
 
-  dock.append(listEl, controls);
-  workspace.append(dock, flyer);
+  // 3-way visual indication style switcher
+  const styleButtons: [IndicatorStyle, string, string][] = [
+    ['bracket', 'Brk', 'Editorial Margin Bracket + dashed tether'],
+    ['dither', 'Dith', 'Pixel-Art Corner Reticle + Bayer wash'],
+    ['halo', 'Halo', 'Brief Focus Halo pulse -> quiet hairline'],
+  ];
+  const styleEls = new Map<IndicatorStyle, HTMLButtonElement>();
+  const setStyle = (next: IndicatorStyle) => {
+    indicatorStyle = next;
+    for (const [k, el] of styleEls) el.classList.toggle('is-on', k === next);
+    if (landed && !flyer.hidden) {
+      const anchor = resolveDocumentAnchor(surface, landedStopIdx);
+      renderIndicator(anchor, true);
+    }
+  };
+  for (const [id, short, tip] of styleButtons) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = short;
+    b.title = tip;
+    b.onclick = () => setStyle(id);
+    styleControls.append(b);
+    styleEls.set(id, b);
+  }
+  setStyle('bracket');
+
+  dock.append(listEl, controls, styleControls);
+  workspace.append(indicator, dock, flyer);
 
   const syncFromFeed = (agents: readonly AgentEntry[]) => {
     for (const ag of agents) {
@@ -454,9 +614,8 @@ export function mountAgentPresencePreview(
     const key = `${action.agent.kind}:${action.agent.name}`;
     highlightActive(key);
     slot.icon.setState('acting');
-    // Delay slightly so newly rendered PDF/EPUB search highlights are in the DOM before we measure them
     setTimeout(() => {
-      flyAgent(action.agent, flyerKind === key && !flyer.hidden ? 'glide' : 'arrive', action.method);
+      flyAgent(action.agent, flyerKey === key && !flyer.hidden ? 'glide' : 'arrive', action.method);
     }, 80);
   });
   syncFromFeed(feed.agents());
@@ -471,6 +630,7 @@ export function mountAgentPresencePreview(
     unsubActions();
     flyerIcon?.destroy();
     for (const s of slots.values()) s.icon.destroy();
+    indicator.remove();
     dock.remove();
     flyer.remove();
   };
