@@ -1716,6 +1716,9 @@ dialog, dialog.drop, #settings, .tab-menu, .zoom-menu { background-image: var(--
   display: flex; align-items: center; gap: 10px;
   pointer-events: none; will-change: transform;
 }
+.agent-flyer.is-label-left { flex-direction: row-reverse; transform-origin: right center; }
+.agent-flyer.is-label-left .agent-flyer-label { position: absolute; right: 42px; transform: translateX(6px); }
+.agent-flyer.is-label-left .agent-flyer-label.is-shown { transform: translateX(0); }
 .agent-flyer[hidden] { display: none; }
 .agent-flyer-label {
   padding: 4px 10px; border-radius: 999px;
