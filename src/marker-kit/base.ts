@@ -62,22 +62,31 @@ export function reach(color: Rgb, background: Rgb, target: number, step: number)
 export const lightWorst: Rgb = [0xe2, 0xd0, 0xd9];
 export const darkWorst: Rgb = [0x2d, 0x2a, 0x24];
 
-/** One user hex colour -> light and dark marks, each >= 3:1 against the worst surface; dark stays quiet at night. */
+/** One user hex colour -> light and dark marks, each >= 3.06:1 against the worst light surface (guaranteeing >= 4.50:1 white symbol contrast); dark stays quiet at night. */
 export function markPair(hex: string): { light: Rgb; dark: Rgb } {
   const base = hexToRgb(hex), [L, C, H] = toOklch(base);
-  const light = reach(base, lightWorst, 3, -.01);
+  const light = reach(base, lightWorst, 3.06, -.005);
   const dark = reach(fromOklch([Math.max(L, .74), Math.min(C, .15), H]), darkWorst, 3, .01);
   return { light, dark };
 }
 
-/** Default mark pairs per agent kind. */
+/** Default mark pairs per agent kind (all light marks >= 4.50:1 vs white symbol except owner-approved omp at 4.44:1). */
 export const defaultMarks: Record<string, { light: Rgb; dark: Rgb }> = {
   omp: { light: hexToRgb('#17876f'), dark: hexToRgb('#62d3b6') },
   claude: { light: hexToRgb('#4e62cc'), dark: hexToRgb('#a3b0ff') },
-  codex: markPair('#c27a1a'),
+  codex: { light: hexToRgb('#b55f00'), dark: hexToRgb('#e39842') },
   cursor: markPair('#5f8a3a'),
   other: markPair('#c2456b'),
   unknown: markPair('#6a6c74'),
+  gemini: { light: hexToRgb('#a552b7'), dark: hexToRgb('#d489e5') },
+  copilot: { light: hexToRgb('#806ca6'), dark: hexToRgb('#b39edc') },
+  amp: { light: hexToRgb('#cb4a2a'), dark: hexToRgb('#fa8467') },
+  aider: { light: hexToRgb('#867700'), dark: hexToRgb('#bcac49') },
+  opencode: { light: hexToRgb('#7f7654'), dark: hexToRgb('#b4ab87') },
+  cline: { light: hexToRgb('#9d648a'), dark: hexToRgb('#d195bc') },
+  windsurf: { light: hexToRgb('#0080a9'), dark: hexToRgb('#50b8e5') },
+  droid: { light: hexToRgb('#a8635e'), dark: hexToRgb('#de948e') },
+  goose: { light: hexToRgb('#8460d2'), dark: hexToRgb('#b396ff') },
 };
 
 /** Glyph colour: white or #14120f, whichever has the best minimum contrast across `palette`, nudged if below `min`. */
@@ -96,7 +105,23 @@ export function glyphColour(palette: Rgb[], min = 3): { colour: Rgb; ratio: numb
 }
 
 // ---- symbols (print and proofreading marks; 1-2 graphemes) ----------------------------------------------------------------------------
-export const defaultSymbols: Record<string, string> = { omp: 'π', claude: '¶', codex: '§', cursor: '†', other: '', unknown: '∴' };
+export const defaultSymbols: Record<string, string> = {
+  omp: 'π',
+  claude: '¶',
+  codex: '§',
+  cursor: '†',
+  other: '',
+  unknown: '∴',
+  gemini: '//',
+  copilot: '‸',
+  amp: '&',
+  aider: '±',
+  opencode: '[',
+  cline: '✓',
+  windsurf: '≈',
+  droid: '#',
+  goose: 'ſ',
+};
 export const symbolFont = (px: number) => `700 ${px}px "SF Pro Display", "Helvetica Neue", "Apple Symbols", "Hiragino Sans", system-ui, sans-serif`;
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
@@ -153,6 +178,15 @@ export const kindSlots: Record<string, { family: CoverFamily; method: typeof met
   cursor: { family: 'stripes', method: 'bayer8' },
   other: { family: 'truchet', method: 'bayer8' },
   unknown: { family: 'arcs', method: 'bayer4' },
+  gemini: { family: 'flow', method: 'blue' },
+  copilot: { family: 'arcs', method: 'blue' },
+  amp: { family: 'contours', method: 'bayer4' },
+  aider: { family: 'stripes', method: 'bayer4' },
+  opencode: { family: 'truchet', method: 'blue' },
+  cline: { family: 'flow', method: 'blue' },
+  windsurf: { family: 'arcs', method: 'bayer8' },
+  droid: { family: 'contours', method: 'bayer8' },
+  goose: { family: 'truchet', method: 'bayer4' },
 };
 
 export function lookFor(kind: string, terminal = '', pid = 0): Look {

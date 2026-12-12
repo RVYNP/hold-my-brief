@@ -5,9 +5,19 @@ import { defaultMarks, hexToRgb, markPair, sealLookFor, symbolFor, type Rgb, typ
 import type { SeedOverrides } from './recipe';
 
 /** Rosette fold per kind (table), else hashed 5-9. */
-export const folds: Record<string, number> = { omp: 6, claude: 8, codex: 5, cursor: 7, other: 9, unknown: 4 };
-export const kinds = ['omp', 'claude', 'codex', 'cursor', 'other', 'unknown'] as const;
-export const kindNames: Record<string, string> = { omp: 'omp', claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', other: 'other', unknown: 'unknown' };
+export const folds: Record<string, number> = {
+  omp: 6, claude: 8, codex: 5, cursor: 7, other: 9, unknown: 4,
+  gemini: 10, copilot: 3, amp: 12, aider: 9, opencode: 4, cline: 12, windsurf: 11, droid: 10, goose: 6,
+};
+export const kinds = [
+  'omp', 'claude', 'codex', 'cursor', 'other', 'unknown',
+  'gemini', 'copilot', 'amp', 'aider', 'opencode', 'cline', 'windsurf', 'droid', 'goose',
+] as const;
+export const kindNames: Record<string, string> = {
+  omp: 'omp', claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', other: 'other', unknown: 'unknown',
+  gemini: 'Gemini CLI', copilot: 'Copilot', amp: 'Amp', aider: 'Aider', opencode: 'OpenCode',
+  cline: 'Cline', windsurf: 'Windsurf', droid: 'Droid', goose: 'Goose',
+};
 
 export interface Seeds { fold: number; fold2: number; phase: number; look: SealLook }
 
