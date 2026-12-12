@@ -53,5 +53,34 @@ fn main() {
         attributes = attributes
             .windows_attributes(tauri_build::WindowsAttributes::new().window_icon_path(ico_path));
     }
+    if target_os == "macos" {
+        let ocr_src = manifest.join("src").join("ocr_macos.m");
+        println!("cargo:rerun-if-changed={}", ocr_src.display());
+        let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
+        let obj = out_dir.join("ocr_macos.o");
+        let lib = out_dir.join("libhmb_ocr.a");
+        let status = std::process::Command::new("clang")
+            .args(["-fobjc-arc", "-O2", "-c"])
+            .arg(&ocr_src)
+            .arg("-o")
+            .arg(&obj)
+            .status()
+            .expect("compile ocr_macos.m with clang");
+        assert!(status.success(), "clang failed to compile ocr_macos.m");
+        let ar_status = std::process::Command::new("ar")
+            .args(["rcs"])
+            .arg(&lib)
+            .arg(&obj)
+            .status()
+            .expect("archive libhmb_ocr.a with ar");
+        assert!(ar_status.success(), "ar failed to create libhmb_ocr.a");
+        println!("cargo:rustc-link-search=native={}", out_dir.display());
+        println!("cargo:rustc-link-lib=static=hmb_ocr");
+        println!("cargo:rustc-link-lib=framework=Vision");
+        println!("cargo:rustc-link-lib=framework=PDFKit");
+        println!("cargo:rustc-link-lib=framework=CoreGraphics");
+        println!("cargo:rustc-link-lib=framework=Foundation");
+    }
+
     tauri_build::try_build(attributes).expect("build desktop resources");
 }

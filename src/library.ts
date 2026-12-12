@@ -13,6 +13,7 @@ import type { RailView } from './icon-rail';
 import { formatProgress, inProgress, type Progress } from './progress';
 import { coverNode as cardCover, markUnavailable, placeTiles, repaintCovers, showPicture, tileMedia } from './cards';
 import { createIntake, intakeSource, intakeTitle, newArrivals, movedCollectionIds, type IntakeHost } from './intake';
+import { enqueueLibraryPdfIngest } from './doc-index';
 import { assignCoverSlots, collectionDisplayName, compareCollections, coverRatio, coverSeedOf, displayTitle, groupIntoShelves, shelfLayout, type Shelf } from './shelf';
 import { parseScope, sameScope, scopeKey, scopeTitle, type Scope } from './library-scope';
 import { onAppearanceChange, scheme } from './theme';
@@ -1195,6 +1196,7 @@ export function createLibrary(root: HTMLElement, callbacks: Callbacks): {
     if (busy) return; const before = new Set(library.documents.map(doc => doc.path));
     await mutate(operation, after);
     const arrived = newArrivals(before, library.documents); if (!arrived.length) return;
+    enqueueLibraryPdfIngest(arrived.filter(doc => doc.format === 'pdf').map(doc => doc.path));
     await new Promise(resolve => setTimeout(resolve)); // a dialog that was just closed finishes closing first
     if (!await worthReview(arrived, folder)) return;
     const view = openDialog(intakeTitle(arrived.length), trigger); if (!view) return;
