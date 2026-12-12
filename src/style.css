@@ -1704,7 +1704,7 @@ dialog, dialog.drop, #settings, .tab-menu, .zoom-menu { background-image: var(--
 .agent-preview-controls button {
   padding: 3px 4px; border: 1px solid var(--border); border-radius: 6px;
   background: var(--surface); color: var(--muted); cursor: pointer;
-  font: 600 9.5px/1.2 var(--font-mono); text-transform: uppercase; letter-spacing: .04em;
+  font: 600 11px/1.2 var(--font-mono); text-transform: uppercase; letter-spacing: .04em;
 }
 .agent-preview-controls button:hover { color: var(--fg); border-color: var(--fg); }
 .agent-preview-controls button.is-accent { color: var(--fg); border-color: color-mix(in srgb, var(--accent) 60%, var(--border)); }
@@ -1717,7 +1717,7 @@ dialog, dialog.drop, #settings, .tab-menu, .zoom-menu { background-image: var(--
 .agent-preview-styles button {
   padding: 2px 4px; border: 1px solid transparent; border-radius: 5px;
   background: transparent; color: var(--muted); cursor: pointer;
-  font: 600 9px/1.25 var(--font-mono); text-transform: uppercase; letter-spacing: .05em;
+  font: 600 11px/1.25 var(--font-mono); text-transform: uppercase; letter-spacing: .05em;
 }
 .agent-preview-styles button:hover { color: var(--fg); }
 .agent-preview-styles button.is-on {
@@ -1812,7 +1812,7 @@ dialog, dialog.drop, #settings, .tab-menu, .zoom-menu { background-image: var(--
   background: color-mix(in srgb, var(--card) 94%, transparent);
   border: 1px solid color-mix(in srgb, var(--a) 40%, var(--border));
   box-shadow: 0 6px 18px #0004; backdrop-filter: blur(10px);
-  font: 600 10.5px/1.2 var(--font-mono); color: var(--fg); white-space: nowrap;
+  font: 600 11px/1.2 var(--font-mono); color: var(--fg); white-space: nowrap;
   opacity: 0; transform: translateX(-6px); pointer-events: none;
   transition: opacity .22s ease, transform .26s cubic-bezier(.16, 1, .3, 1);
 }
@@ -1820,6 +1820,6 @@ dialog, dialog.drop, #settings, .tab-menu, .zoom-menu { background-image: var(--
 .agent-flyer-back {
   padding: 2px 7px; border: 1px solid var(--border); border-radius: 999px;
   background: var(--surface); color: var(--fg); cursor: pointer;
-  font: 600 10px/1.2 var(--font-ui);
+  font: 600 11px/1.2 var(--font-ui);
 }
 .agent-flyer-back:hover { border-color: var(--a); color: var(--a); }
