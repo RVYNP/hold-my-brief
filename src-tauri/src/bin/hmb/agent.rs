@@ -24,6 +24,15 @@ enum Known {
     Claude,
     Codex,
     Cursor,
+    Gemini,
+    Copilot,
+    Amp,
+    Aider,
+    OpenCode,
+    Cline,
+    Windsurf,
+    Droid,
+    Goose,
 }
 
 impl Known {
@@ -33,6 +42,15 @@ impl Known {
             Known::Claude => "claude",
             Known::Codex => "codex",
             Known::Cursor => "cursor",
+            Known::Gemini => "gemini",
+            Known::Copilot => "copilot",
+            Known::Amp => "amp",
+            Known::Aider => "aider",
+            Known::OpenCode => "opencode",
+            Known::Cline => "cline",
+            Known::Windsurf => "windsurf",
+            Known::Droid => "droid",
+            Known::Goose => "goose",
         }
     }
 
@@ -42,6 +60,15 @@ impl Known {
             Known::Claude => "Claude Code",
             Known::Codex => "Codex",
             Known::Cursor => "Cursor",
+            Known::Gemini => "Gemini CLI",
+            Known::Copilot => "Copilot",
+            Known::Amp => "Amp",
+            Known::Aider => "Aider",
+            Known::OpenCode => "OpenCode",
+            Known::Cline => "Cline",
+            Known::Windsurf => "Windsurf",
+            Known::Droid => "Droid",
+            Known::Goose => "Goose",
         }
     }
 
@@ -52,6 +79,15 @@ impl Known {
             "claude" | "claude-code" | "claude code" => Some(Known::Claude),
             "codex" => Some(Known::Codex),
             "cursor" => Some(Known::Cursor),
+            "gemini" | "gemini-cli" | "gemini cli" => Some(Known::Gemini),
+            "copilot" | "github-copilot" | "github copilot" => Some(Known::Copilot),
+            "amp" | "ampcode" => Some(Known::Amp),
+            "aider" => Some(Known::Aider),
+            "opencode" | "open-code" | "open code" => Some(Known::OpenCode),
+            "cline" => Some(Known::Cline),
+            "windsurf" => Some(Known::Windsurf),
+            "droid" | "factory" | "factory-droid" => Some(Known::Droid),
+            "goose" => Some(Known::Goose),
             _ => None,
         }
     }
@@ -88,6 +124,15 @@ fn classify_agent(p: &Proc) -> Option<Known> {
         "codex" => return Some(Known::Codex),
         // Not "Cursor Helper (…)": only the main process is the agent, so one Cursor is one entry.
         "cursor" | "cursor-agent" => return Some(Known::Cursor),
+        "gemini" | "gemini-cli" => return Some(Known::Gemini),
+        "copilot" | "copilot-agent" => return Some(Known::Copilot),
+        "amp" => return Some(Known::Amp),
+        "aider" => return Some(Known::Aider),
+        "opencode" => return Some(Known::OpenCode),
+        "cline" => return Some(Known::Cline),
+        "windsurf" => return Some(Known::Windsurf),
+        "droid" => return Some(Known::Droid),
+        "goose" => return Some(Known::Goose),
         _ => {}
     }
     // Self-updating builds live at `…/<agent>/versions/<version>`, so the file name is the version and the agent is the folder two up.
@@ -97,6 +142,9 @@ fn classify_agent(p: &Proc) -> Option<Known> {
             "claude" => return Some(Known::Claude),
             "omp" => return Some(Known::Omp),
             "codex" => return Some(Known::Codex),
+            "gemini" => return Some(Known::Gemini),
+            "opencode" => return Some(Known::OpenCode),
+            "goose" => return Some(Known::Goose),
             _ => {}
         }
     }
@@ -106,11 +154,26 @@ fn classify_agent(p: &Proc) -> Option<Known> {
         if parts.iter().any(|c| c == "claude-code") {
             return Some(Known::Claude);
         }
+        if parts.iter().any(|c| c == "gemini-cli") {
+            return Some(Known::Gemini);
+        }
+        if parts.iter().any(|c| c == "opencode") {
+            return Some(Known::OpenCode);
+        }
         return match script_stem(script).as_str() {
             "omp" => Some(Known::Omp),
             "claude" => Some(Known::Claude),
             "codex" => Some(Known::Codex),
             "cursor-agent" => Some(Known::Cursor),
+            "gemini" | "gemini-cli" => Some(Known::Gemini),
+            "copilot" => Some(Known::Copilot),
+            "amp" => Some(Known::Amp),
+            "aider" => Some(Known::Aider),
+            "opencode" => Some(Known::OpenCode),
+            "cline" => Some(Known::Cline),
+            "windsurf" => Some(Known::Windsurf),
+            "droid" => Some(Known::Droid),
+            "goose" => Some(Known::Goose),
             _ => None,
         };
     }
@@ -394,6 +457,16 @@ mod tests {
             ("/Applications/Cursor.app/Contents/MacOS/Cursor", "cursor", "Cursor"),
             ("/home/x/.local/share/claude/versions/2.1.5", "claude", "Claude Code"),
             ("/Users/x/Library/Application Support/Tern/omp/versions/19.0.1", "omp", "omp"),
+            ("/usr/local/bin/gemini", "gemini", "Gemini CLI"),
+            ("/usr/local/bin/copilot", "copilot", "Copilot"),
+            ("/usr/local/bin/amp", "amp", "Amp"),
+            ("/usr/local/bin/aider", "aider", "Aider"),
+            ("/usr/local/bin/opencode", "opencode", "OpenCode"),
+            ("/usr/local/bin/cline", "cline", "Cline"),
+            ("/Applications/Windsurf.app/Contents/MacOS/Windsurf", "windsurf", "Windsurf"),
+            ("/usr/local/bin/droid", "droid", "Droid"),
+            ("/usr/local/bin/goose", "goose", "Goose"),
+            ("/home/x/.local/share/goose/versions/1.0.0", "goose", "Goose"),
         ] {
             let t = table(&[(20, 10, "/bin/bash"), (10, 1, exe)]);
             let client = run(&t, 20, None);
@@ -429,6 +502,12 @@ mod tests {
         assert_eq!(run(&t, 20, None)["kind"], "claude");
         t.get_mut(&10).unwrap().script = Some("/usr/lib/node_modules/@openai/codex/bin/codex.js".into());
         assert_eq!(run(&t, 20, None)["kind"], "codex");
+        t.get_mut(&10).unwrap().script = Some("/usr/lib/node_modules/@google/gemini-cli/dist/index.js".into());
+        assert_eq!(run(&t, 20, None)["kind"], "gemini");
+        t.get_mut(&10).unwrap().script = Some("/usr/lib/node_modules/opencode/bin/cli.js".into());
+        assert_eq!(run(&t, 20, None)["kind"], "opencode");
+        t.get_mut(&10).unwrap().script = Some("/opt/venv/bin/aider".into());
+        assert_eq!(run(&t, 20, None)["kind"], "aider");
         t.get_mut(&10).unwrap().script = Some("server.js".into());
         let client = run(&t, 20, None);
         assert_eq!((client["kind"].as_str(), client["name"].as_str()), (Some("other"), Some("node")));

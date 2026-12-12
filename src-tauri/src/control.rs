@@ -184,7 +184,10 @@ const AGENT_IDLE_MS: u64 = 10 * 60 * 1000;
 const FOLLOW_GRACE_MS: u64 = 5_000;
 const AGENT_SWEEP: Duration = Duration::from_secs(1);
 const CLIENT_TEXT_CHARS: usize = 64;
-const AGENT_KINDS: [&str; 6] = ["omp", "claude", "codex", "cursor", "other", "unknown"];
+const AGENT_KINDS: [&str; 15] = [
+    "omp", "claude", "codex", "cursor", "other", "unknown",
+    "gemini", "copilot", "amp", "aider", "opencode", "cline", "windsurf", "droid", "goose",
+];
 
 type EventSink = Arc<dyn Fn(&str, Value) + Send + Sync>;
 
@@ -2075,5 +2078,15 @@ mod tests {
         assert!(of("claude").get("lastAction").is_none());
         assert!(agents.record_action(&("codex".into(), Some(1)), &action, 1).is_none());
         let _ = other;
+    }
+
+    #[test]
+    fn extended_agent_kinds_are_preserved() {
+        for kind in ["gemini", "copilot", "amp", "aider", "opencode", "cline", "windsurf", "droid", "goose"] {
+            let info = ClientInfo::from_value(Some(&json!({ "kind": kind, "name": kind })));
+            assert_eq!(info.kind, kind);
+        }
+        let unknown = ClientInfo::from_value(Some(&json!({ "kind": "not-a-known-kind", "name": "custom" })));
+        assert_eq!(unknown.kind, "other");
     }
 }
