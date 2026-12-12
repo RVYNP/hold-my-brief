@@ -5,7 +5,7 @@
 //     1. 'bracket' — Editorial Margin Bracket + dashed hairline tether + ← Back
 //     2. 'dither'  — Pixel-Art Corner Reticle + subtle 2×2 Bayer wash + ← Back
 //     3. 'halo'    — Brief Focus Halo pulse that settles to a quiet hairline + ← Back
-import { agentIcon, toneOf, type AgentIconElement, type IconState } from './agent-appearance';
+import { agentIcon, agentLooks, toneOf, type AgentIconElement, type IconState } from './agent-appearance';
 import type { AgentAction, AgentEntry } from './control';
 import type { Format } from './types';
 
@@ -23,17 +23,13 @@ export interface ActiveSurfaceInfo {
 
 type IndicatorStyle = 'bracket' | 'dither' | 'halo';
 
-const SHOWCASE_CAST: { kind: string; name: string }[] = [
-  { kind: 'omp', name: 'omp' },
-  { kind: 'claude', name: 'Claude Code' },
-  { kind: 'codex', name: 'Codex' },
-  { kind: 'cursor', name: 'Cursor' },
-];
-
 const IMAGE_FORMATS = new Set<string>(['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'bmp', 'svg']);
 const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
 const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+const snapCell = (px: number) => Math.round(px / 2) * 2;
+const prefersReducedMotion = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+const motionDisabled = () => prefersReducedMotion() || !agentLooks().effects;
 
 interface BoxRect { left: number; top: number; width: number; height: number }
 
@@ -293,7 +289,7 @@ export function mountAgentPresencePreview(
   flyerCard.append(flyerText, backBtn);
 
   const slots = new Map<string, { icon: AgentIconElement; btn: HTMLButtonElement; kind: string; name: string }>();
-  let indicatorStyle: IndicatorStyle = 'bracket';
+  const indicatorStyle: IndicatorStyle = 'halo';
   let flyerIcon: AgentIconElement | null = null;
   let flyerKey = '';
   let flyerKind = '';
@@ -304,17 +300,19 @@ export function mountAgentPresencePreview(
   let flightRaf: number | null = null;
   let trackRaf: number | null = null;
   let settleTimer: ReturnType<typeof setTimeout> | null = null;
-  let demoTimer: ReturnType<typeof setInterval> | null = null;
+  let actionTimer: ReturnType<typeof setTimeout> | null = null;
   let targetIdx = 0;
+  const lastActionAt = new Map<string, number>();
 
   const cancelFlight = () => {
     if (flightRaf !== null) { cancelAnimationFrame(flightRaf); flightRaf = null; }
     if (settleTimer !== null) { clearTimeout(settleTimer); settleTimer = null; }
+    if (actionTimer !== null) { clearTimeout(actionTimer); actionTimer = null; }
   };
 
   const applyFlyerPosition = (x: number, y: number, labelLeft: boolean) => {
     flyerPos = { x, y };
-    flyer.style.transform = `translate3d(${(x - 15).toFixed(1)}px, ${(y - 15).toFixed(1)}px, 0)`;
+    flyer.style.transform = `translate3d(${snapCell(x - 15)}px, ${snapCell(y - 15)}px, 0)`;
     flyer.classList.toggle('is-label-left', labelLeft);
   };
 
@@ -342,7 +340,7 @@ export function mountAgentPresencePreview(
     tether.hidden = tWidth < 4;
 
     indicator.hidden = false;
-    if (pulseFresh) {
+    if (pulseFresh && !motionDisabled()) {
       indicator.classList.remove('is-active');
       void indicator.offsetWidth;
       indicator.classList.add('is-active');
@@ -352,13 +350,24 @@ export function mountAgentPresencePreview(
   };
 
   const dismissToDock = () => {
-    stopDemo();
     cancelFlight();
     landed = false;
     indicator.classList.remove('is-active');
     indicator.hidden = true;
     flyerCard.classList.remove('is-shown');
     if (flyer.hidden || !flyerKey) return;
+
+    const finishDismiss = () => {
+      flightRaf = null;
+      flyer.hidden = true;
+      flyerIcon?.destroy();
+      flyerIcon = null;
+      highlightActive(undefined);
+    };
+    if (motionDisabled()) {
+      finishDismiss();
+      return;
+    }
 
     const from = { ...flyerPos };
     const dest = dockOriginFor(flyerKey);
@@ -371,15 +380,11 @@ export function mountAgentPresencePreview(
     const step = (now: number) => {
       const raw = Math.min(1, (now - start) / durMs);
       const p = easeInOutCubic(raw);
-      applyFlyerPosition(from.x + dx * p, from.y + dy * p - Math.sin(p * Math.PI) * 24, false);
+      applyFlyerPosition(from.x + dx * p, from.y + dy * p, false);
       if (raw < 1) {
         flightRaf = requestAnimationFrame(step);
       } else {
-        flightRaf = null;
-        flyer.hidden = true;
-        flyerIcon?.destroy();
-        flyerIcon = null;
-        highlightActive(undefined);
+        finishDismiss();
       }
     };
     flightRaf = requestAnimationFrame(step);
@@ -451,28 +456,35 @@ export function mountAgentPresencePreview(
     flyer.hidden = false;
     flyer.classList.toggle('is-label-left', dest.labelLeft);
 
-    const durMs = mode === 'arrive' ? 820 : 620;
-    const arcLift = Math.min(72, Math.max(24, Math.hypot(dx, dy) * 0.15));
+    const finishLand = () => {
+      flightRaf = null;
+      landed = true;
+      applyFlyerPosition(dest.x, dest.y, dest.labelLeft);
+      renderIndicator(dest, true);
+      flyerCard.classList.add('is-shown');
+      flyerIcon?.setState('acting');
+      settleTimer = setTimeout(() => {
+        flyerIcon?.setState('listening');
+      }, 950);
+    };
+
+    if (motionDisabled()) {
+      finishLand();
+      return;
+    }
+
+    const durMs = mode === 'arrive' ? 450 : 320;
     const start = performance.now();
 
     const step = (now: number) => {
       const raw = Math.min(1, (now - start) / durMs);
       const p = mode === 'arrive' ? easeOutCubic(raw) : easeInOutCubic(raw);
-      const x = from.x + dx * p;
-      const y = from.y + dy * p - Math.sin(p * Math.PI) * arcLift;
-      applyFlyerPosition(x, y, dest.labelLeft);
+      applyFlyerPosition(from.x + dx * p, from.y + dy * p, dest.labelLeft);
 
       if (raw < 1) {
         flightRaf = requestAnimationFrame(step);
       } else {
-        flightRaf = null;
-        landed = true;
-        renderIndicator(dest, true);
-        flyerCard.classList.add('is-shown');
-        flyerIcon?.setState('acting');
-        settleTimer = setTimeout(() => {
-          flyerIcon?.setState('listening');
-        }, 950);
+        finishLand();
       }
     };
 
@@ -487,11 +499,10 @@ export function mountAgentPresencePreview(
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'agent-preview-item';
-    btn.title = `${agent.name} — click to fly & indicate on active document`;
+    btn.title = `${agent.name} — click to locate on active document`;
     const icon = agentIcon(agent, { size: 20, state: initialState });
     btn.append(icon);
     btn.onclick = () => {
-      stopDemo();
       highlightActive(key);
       icon.setState('acting');
       flyAgent(agent, flyerKey === key && !flyer.hidden ? 'glide' : 'arrive');
@@ -499,129 +510,67 @@ export function mountAgentPresencePreview(
     listEl.append(btn);
     const entry = { icon, btn, kind: agent.kind, name: agent.name };
     slots.set(key, entry);
+    dock.hidden = slots.size === 0;
     return entry;
   };
-
-  for (const ag of SHOWCASE_CAST) ensureSlot(ag, 'idle');
 
   const highlightActive = (activeKey?: string) => {
     for (const [k, s] of slots) s.btn.classList.toggle('is-active', k === activeKey);
   };
 
-  const stopDemo = () => {
-    if (demoTimer !== null) { clearInterval(demoTimer); demoTimer = null; }
-    demoBtn.classList.remove('is-running');
-    demoBtn.textContent = 'Loop';
-  };
-
-  const addCtrl = (label: string, onClick: () => void, cls?: string) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.textContent = label;
-    if (cls) b.className = cls;
-    b.onclick = onClick;
-    controls.append(b);
-    return b;
-  };
-
-  addCtrl('Arrive', () => {
-    stopDemo();
-    const cast = [...slots.values()];
-    const pick = cast[targetIdx % cast.length];
-    highlightActive(`${pick.kind}:${pick.name}`);
-    pick.icon.setState('arriving');
-    flyAgent(pick, 'arrive');
-  });
-
-  addCtrl('Glide', () => {
-    stopDemo();
-    const cast = [...slots.values()];
-    const pick = flyerKey ? slots.get(flyerKey) ?? cast[0] : cast[0];
-    highlightActive(`${pick.kind}:${pick.name}`);
-    pick.icon.setState('acting');
-    flyAgent(pick, 'glide');
-  });
-
-  addCtrl('Act', () => {
-    stopDemo();
-    for (const s of slots.values()) s.icon.setState('acting');
-    flyerIcon?.setState('acting');
-  });
-
-  const demoBtn = addCtrl('Loop', () => {
-    if (demoTimer !== null) { stopDemo(); return; }
-    demoBtn.classList.add('is-running');
-    demoBtn.textContent = 'Stop';
-    const cast = [...slots.values()];
-    let stepIdx = 0;
-    const tick = () => {
-      const cur = cast[stepIdx % cast.length];
-      const next = cast[(stepIdx + 1) % cast.length];
-      const key = `${cur.kind}:${cur.name}`;
-      highlightActive(key);
-      for (const s of cast) s.icon.setState(s === cur ? 'acting' : s === next ? 'listening' : 'idle');
-      flyAgent(cur, stepIdx % 2 === 1 && flyerKey === key ? 'glide' : 'arrive');
-      stepIdx++;
-    };
-    tick();
-    demoTimer = setInterval(tick, 2800);
-  }, 'is-accent');
-
-  // 3-way visual indication style switcher
-  const styleButtons: [IndicatorStyle, string, string][] = [
-    ['bracket', 'Brk', 'Editorial Margin Bracket + dashed tether'],
-    ['dither', 'Dith', 'Pixel-Art Corner Reticle + Bayer wash'],
-    ['halo', 'Halo', 'Brief Focus Halo pulse -> quiet hairline'],
-  ];
-  const styleEls = new Map<IndicatorStyle, HTMLButtonElement>();
-  const setStyle = (next: IndicatorStyle) => {
-    indicatorStyle = next;
-    for (const [k, el] of styleEls) el.classList.toggle('is-on', k === next);
-    if (landed && !flyer.hidden) {
-      const anchor = resolveDocumentAnchor(surface, landedStopIdx);
-      renderIndicator(anchor, true);
-    }
-  };
-  for (const [id, short, tip] of styleButtons) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.textContent = short;
-    b.title = tip;
-    b.onclick = () => setStyle(id);
-    styleControls.append(b);
-    styleEls.set(id, b);
-  }
-  setStyle('bracket');
-
-  dock.append(listEl, controls, styleControls);
+  dock.append(listEl);
+  dock.hidden = true;
   workspace.append(indicator, dock, flyer);
 
   const syncFromFeed = (agents: readonly AgentEntry[]) => {
+    const seen = new Set<string>();
     for (const ag of agents) {
       if (ag.kind === 'other' && ag.name === 'language_server') continue;
-      const isNew = !slots.has(`${ag.kind}:${ag.name}`);
+      const key = `${ag.kind}:${ag.name}`;
+      seen.add(key);
+      const isNew = !slots.has(key);
       const slot = ensureSlot(ag, isNew ? 'arriving' : ag.listening ? 'listening' : 'idle');
       if (!isNew) {
         if (ag.listening) slot.icon.setState('listening');
         else if (slot.icon.dataset.state === 'listening') slot.icon.setState('idle');
       }
     }
+    for (const [key, slot] of slots) {
+      if (!seen.has(key)) {
+        slot.icon.destroy();
+        slot.btn.remove();
+        slots.delete(key);
+        if (flyerKey === key) dismissToDock();
+      }
+    }
+    dock.hidden = slots.size === 0;
   };
 
   const unsubAgents = feed.subscribeAgents(syncFromFeed);
   const unsubActions = feed.subscribeActions(action => {
-    const slot = ensureSlot(action.agent, 'arriving');
     const key = `${action.agent.kind}:${action.agent.name}`;
+    const now = Date.now();
+    if (now - (lastActionAt.get(key) ?? 0) < 300) return;
+    lastActionAt.set(key, now);
+
+    const isArrival = (action.method === 'show' || action.method === 'brief') && Boolean(action.path || action.target);
+    if (!isArrival) {
+      if (!flyer.hidden && flyerKey === key) flyerIcon?.setState('acting');
+      return;
+    }
+
+    const slot = ensureSlot(action.agent, 'arriving');
     highlightActive(key);
     slot.icon.setState('acting');
-    setTimeout(() => {
+    if (actionTimer !== null) clearTimeout(actionTimer);
+    actionTimer = setTimeout(() => {
+      actionTimer = null;
       flyAgent(action.agent, flyerKey === key && !flyer.hidden ? 'glide' : 'arrive', action.method);
     }, 80);
   });
   syncFromFeed(feed.agents());
 
   return () => {
-    stopDemo();
     cancelFlight();
     if (trackRaf !== null) cancelAnimationFrame(trackRaf);
     workspace.removeEventListener('scroll', syncLandedPosition, true);

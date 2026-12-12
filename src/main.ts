@@ -141,15 +141,25 @@ let agentControl = false;
 const agentEvents = createAgentEvents(event => void native('control_event', { event }).catch(() => undefined), () => desktop && agentControl);
 /** The agents connected to the control socket (`hmb agents`) and what they just did; the app keeps the registry, the reader receives every change. */
 const agentFeed = createAgentFeed();
-mountAgentPresencePreview($('workspace'), agentFeed, {
-  host: () => activePane().host,
-  format: () => activePane().active?.format,
-  positionLabel: () => activePane().position?.label,
-});
+let disposePresence: (() => void) | undefined;
+function syncPresenceMount() {
+  const shouldMount = desktop && agentControl;
+  if (shouldMount && !disposePresence) {
+    disposePresence = mountAgentPresencePreview(workspace, agentFeed, {
+      host: () => activePane().host,
+      format: () => activePane().active?.format,
+      positionLabel: () => activePane().position?.label,
+    });
+  } else if (!shouldMount && disposePresence) {
+    disposePresence();
+    disposePresence = undefined;
+  }
+}
 function setControlState(status: { enabled: boolean; running: boolean } | null) {
   if (status) settingsSheet.showControl(status);
   agentControl = Boolean(status?.enabled);
   if (!agentControl) agentEvents.reset();
+  syncPresenceMount();
 }
 const selectionOf = (side: Side): SelectionInfo | undefined => {
   const tab = side.shown;
