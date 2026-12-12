@@ -27,9 +27,28 @@ import {
  */
 
 /** The kinds `hmb` recognises (docs/agent-control.md), in the order Settings lists them. Any other kind uses `other`'s colour family. */
-export const knownKinds = ['omp', 'claude', 'codex', 'cursor', 'other'] as const;
+export const knownKinds = [
+  'omp', 'claude', 'codex', 'cursor',
+  'gemini', 'copilot', 'amp', 'aider', 'opencode', 'cline', 'windsurf', 'droid', 'goose',
+  'other',
+] as const;
 export type KnownKind = typeof knownKinds[number];
-export const kindLabels: Record<KnownKind, string> = { omp: 'omp', claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', other: 'Other agents' };
+export const kindLabels: Record<KnownKind, string> = {
+  omp: 'omp',
+  claude: 'Claude Code',
+  codex: 'Codex',
+  cursor: 'Cursor',
+  gemini: 'Gemini CLI',
+  copilot: 'Copilot',
+  amp: 'Amp',
+  aider: 'Aider',
+  opencode: 'OpenCode',
+  cline: 'Cline',
+  windsurf: 'Windsurf',
+  droid: 'Droid',
+  goose: 'Goose',
+  other: 'Other agents',
+};
 /** The colour family of a kind: itself when known, `other` for anything else. */
 export const toneOf = (kind: string): KnownKind => (knownKinds as readonly string[]).includes(kind) ? kind as KnownKind : 'other';
 
@@ -51,7 +70,7 @@ export const squirclePath = 'M12 0C20.4 0 24 3.6 24 12S20.4 24 12 24S0 20.4 0 12
 export type IconCheck = { ok: true; recipe: Recipe; data: Record<string, unknown> } | { ok: false; reasons: string[] };
 
 /**
- * Checks the text of a Marker Kit JSON recipe file (`v: 1`, exported from `builder.html`):
+ * Checks the text of a Marker Kit JSON recipe file (`v: 1`):
  * at most 512 KB, valid JSON object, schema-validated via `marker-kit/recipe.ts` `validate()`.
  * A refusal carries clear user-facing reasons.
  */

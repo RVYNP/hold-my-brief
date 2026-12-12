@@ -2,8 +2,17 @@
 :root {
   --agent-omp: light-dark(#17876f, #62d3b6);
   --agent-claude: light-dark(#4e62cc, #a3b0ff);
-  --agent-codex: light-dark(#a96600, #e39842);
+  --agent-codex: light-dark(#b55f00, #e39842);
   --agent-cursor: light-dark(#568131, #8dbb6a);
+  --agent-gemini: light-dark(#a552b7, #d489e5);
+  --agent-copilot: light-dark(#806ca6, #b39edc);
+  --agent-amp: light-dark(#cb4a2a, #fa8467);
+  --agent-aider: light-dark(#867700, #bcac49);
+  --agent-opencode: light-dark(#7f7654, #b4ab87);
+  --agent-cline: light-dark(#9d648a, #d195bc);
+  --agent-windsurf: light-dark(#0080a9, #50b8e5);
+  --agent-droid: light-dark(#a8635e, #de948e);
+  --agent-goose: light-dark(#8460d2, #b396ff);
   --agent-other: light-dark(#c2456b, #f77f9e);
   /* The symbol ink on a squircle: white on the light values, near-black on the dark ones. */
   --agent-ink: light-dark(#fff, #14120f);
@@ -13,6 +22,15 @@
 [data-agent=claude] { --a: var(--agent-claude); }
 [data-agent=codex] { --a: var(--agent-codex); }
 [data-agent=cursor] { --a: var(--agent-cursor); }
+[data-agent=gemini] { --a: var(--agent-gemini); }
+[data-agent=copilot] { --a: var(--agent-copilot); }
+[data-agent=amp] { --a: var(--agent-amp); }
+[data-agent=aider] { --a: var(--agent-aider); }
+[data-agent=opencode] { --a: var(--agent-opencode); }
+[data-agent=cline] { --a: var(--agent-cline); }
+[data-agent=windsurf] { --a: var(--agent-windsurf); }
+[data-agent=droid] { --a: var(--agent-droid); }
+[data-agent=goose] { --a: var(--agent-goose); }
 
 /* Host box stays exact `size × size` while rosette rings/flares/tails extend freely outside via overflow: visible. */
 .agent-icon {

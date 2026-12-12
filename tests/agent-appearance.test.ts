@@ -29,6 +29,7 @@ import {
   blankRecipe,
   channelsFor,
   contrast,
+  defaultMarks,
   defaultRecipes,
   glyphColour,
   markPair,
@@ -37,10 +38,12 @@ import {
   resolvePalette,
   resolveSeeds,
   resolveSibling,
+  rgbToHex,
   stringify,
   validate,
   type Recipe,
 } from '../src/marker-kit';
+import { lightWorst } from '../src/marker-kit/base';
 
 function recipeJson(change: (r: Record<string, any>) => void = () => undefined): string {
   const base: Record<string, any> = JSON.parse(JSON.stringify(defaultRecipes.omp));
@@ -87,7 +90,10 @@ describe('Marker Kit recipe validation', () => {
 
 describe('Marker Kit defaults, contrast, motion & sibling offsets', () => {
   it('holds mark contrast >= 3:1 and glyph contrast >= 4.4:1 (owner omp light 4.44:1; >= 4.5:1 for all others)', () => {
-    for (const kind of ['omp', 'claude', 'codex', 'cursor', 'other', 'unknown'] as const) {
+    for (const kind of [
+      'omp', 'claude', 'codex', 'cursor', 'other', 'unknown',
+      'gemini', 'copilot', 'amp', 'aider', 'opencode', 'cline', 'windsurf', 'droid', 'goose',
+    ] as const) {
       const seeds = resolveSeeds(kind);
       for (const scheme of ['light', 'dark'] as const) {
         const pal = resolvePalette({ mark: null, inkStep: .07, shift: null, accentLift: null, accentChroma: .12, lineMix: null }, kind, scheme, seeds.look);
@@ -97,9 +103,12 @@ describe('Marker Kit defaults, contrast, motion & sibling offsets', () => {
         expect(contrast(gc.colour, pal.base)).toBeGreaterThanOrEqual(floor);
       }
     }
-    const pair = markPair('#c27a1a');
-    expect(pair.light).toHaveLength(3);
-    expect(pair.dark).toHaveLength(3);
+    expect(rgbToHex(defaultMarks.codex.light)).toBe('#b55f00');
+    for (const hex of ['#f0f0f0', '#ffee00', '#808080', '#c27a1a']) {
+      const pair = markPair(hex);
+      expect(contrast(pair.light, lightWorst), `${hex} light vs lightWorst`).toBeGreaterThanOrEqual(3.06);
+      expect(contrast([255, 255, 255], pair.light), `${hex} white symbol contrast`).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it('produces deterministic sibling offsets with 1-pleat phase shift and alternating tabSide', () => {
@@ -174,9 +183,15 @@ describe('agent looks storage & overrides', () => {
   });
 
   it('tracks assigned custom recipes, colour/symbol overrides, and defaults cleanly', () => {
-    expect(knownKinds).toEqual(['omp', 'claude', 'codex', 'cursor', 'other']);
+    expect(knownKinds).toEqual([
+      'omp', 'claude', 'codex', 'cursor',
+      'gemini', 'copilot', 'amp', 'aider', 'opencode', 'cline', 'windsurf', 'droid', 'goose',
+      'other',
+    ]);
     expect(kindLabels.claude).toBe('Claude Code');
+    expect(kindLabels.gemini).toBe('Gemini CLI');
     expect(toneOf('cursor')).toBe('cursor');
+    expect(toneOf('gemini')).toBe('gemini');
     expect(toneOf('unknown')).toBe('other');
     expect(looping).toEqual({ idle: true, listening: true, acting: false, arriving: false });
     expect(settlesTo).toEqual({ idle: 'idle', listening: 'listening', acting: 'listening', arriving: 'idle' });

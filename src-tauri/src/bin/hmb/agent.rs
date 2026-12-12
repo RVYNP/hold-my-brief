@@ -457,6 +457,16 @@ mod tests {
             ("/Applications/Cursor.app/Contents/MacOS/Cursor", "cursor", "Cursor"),
             ("/home/x/.local/share/claude/versions/2.1.5", "claude", "Claude Code"),
             ("/Users/x/Library/Application Support/Tern/omp/versions/19.0.1", "omp", "omp"),
+            ("/usr/local/bin/gemini", "gemini", "Gemini CLI"),
+            ("/usr/local/bin/copilot", "copilot", "Copilot"),
+            ("/usr/local/bin/amp", "amp", "Amp"),
+            ("/usr/local/bin/aider", "aider", "Aider"),
+            ("/usr/local/bin/opencode", "opencode", "OpenCode"),
+            ("/usr/local/bin/cline", "cline", "Cline"),
+            ("/Applications/Windsurf.app/Contents/MacOS/Windsurf", "windsurf", "Windsurf"),
+            ("/usr/local/bin/droid", "droid", "Droid"),
+            ("/usr/local/bin/goose", "goose", "Goose"),
+            ("/home/x/.local/share/goose/versions/1.0.0", "goose", "Goose"),
         ] {
             let t = table(&[(20, 10, "/bin/bash"), (10, 1, exe)]);
             let client = run(&t, 20, None);
@@ -492,6 +502,12 @@ mod tests {
         assert_eq!(run(&t, 20, None)["kind"], "claude");
         t.get_mut(&10).unwrap().script = Some("/usr/lib/node_modules/@openai/codex/bin/codex.js".into());
         assert_eq!(run(&t, 20, None)["kind"], "codex");
+        t.get_mut(&10).unwrap().script = Some("/usr/lib/node_modules/@google/gemini-cli/dist/index.js".into());
+        assert_eq!(run(&t, 20, None)["kind"], "gemini");
+        t.get_mut(&10).unwrap().script = Some("/usr/lib/node_modules/opencode/bin/cli.js".into());
+        assert_eq!(run(&t, 20, None)["kind"], "opencode");
+        t.get_mut(&10).unwrap().script = Some("/opt/venv/bin/aider".into());
+        assert_eq!(run(&t, 20, None)["kind"], "aider");
         t.get_mut(&10).unwrap().script = Some("server.js".into());
         let client = run(&t, 20, None);
         assert_eq!((client["kind"].as_str(), client["name"].as_str()), (Some("other"), Some("node")));
