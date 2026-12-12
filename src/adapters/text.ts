@@ -153,7 +153,7 @@ export function renderMarkdown(source: string): { html: string; outline: Outline
 }
 
 const styles = `
-.reader-text-content{box-sizing:border-box;min-height:100%;color:inherit;overflow-wrap:anywhere;max-width:calc(var(--measure) + 2 * var(--reader-margin));margin-inline:auto;font-family:var(--font-read);font-synthesis:weight style}
+.reader-text-content{box-sizing:border-box;width:100%;min-height:100%;color:inherit;overflow-wrap:anywhere;max-width:min(100%,calc(var(--measure) + 2 * var(--reader-margin)));margin-inline:auto;font-family:var(--font-read);font-synthesis:weight style}
 .reader-text-content[data-wrap="false"]{max-width:none}
 .reader-text-content :is(p,h1,h2,h3,h4,h5,h6,blockquote,ul,ol,table){margin-top:0;margin-bottom:1em}
 .reader-text-content :is(h1,h2,h3,h4,h5,h6){line-height:1.25;font-family:inherit;font-weight:400}
@@ -186,7 +186,7 @@ const styles = `
 .reader-text-content table{border-collapse:collapse;overflow-wrap:normal}
 .reader-text-content th,.reader-text-content td{border:1px solid var(--rule);padding:.4em .6em}
 .reader-text-content blockquote{margin-left:0;border-left:3px solid var(--rule);padding-left:1em}
-.reader-text-content img{max-width:100%;height:auto}
+.reader-text-content img{display:block;max-width:100%;width:auto;height:auto;box-sizing:border-box}
 .reader-image-placeholder{display:inline-block;border:1px dashed var(--rule);padding:.5em;font-size:.9em}
 .reader-text-chunk{white-space:pre-wrap;min-height:1lh}
 .reader-text-content[data-wrap="false"] .reader-text-chunk{white-space:pre;overflow-wrap:normal}

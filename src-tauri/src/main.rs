@@ -3,6 +3,8 @@
 mod agent_icons;
 mod assistant;
 mod control;
+mod doc_index;
+mod ocr;
 mod state;
 mod windows;
 mod catalog;
@@ -300,6 +302,14 @@ async fn index_folder(app: AppHandle) -> Result<Library, String> {
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn file_stamp(app: AppHandle, path: String) -> Option<String> {
+    let resolved = doc_index::resolve_authorized_file(&app, &path).ok()?;
+    let meta = fs::metadata(&resolved).ok()?;
+    let mtime = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
+    Some(format!("{mtime}:{}", meta.len()))
 }
 
 #[tauri::command]
@@ -679,6 +689,7 @@ fn main() {
         }))
         .invoke_handler(tauri::generate_handler![
             open_file,
+            file_stamp,
             get_state,
             save_tabs,
             get_library,
@@ -695,6 +706,12 @@ fn main() {
             thumbnails::library_thumbnail_index,
             thumbnails::put_library_colours,
             thumbnails::read_library_range,
+            doc_index::read_doc_index,
+            doc_index::put_doc_index,
+            doc_index::read_doc_sheet,
+            doc_index::put_doc_sheet,
+            doc_index::save_agent_view,
+            ocr::ocr_pdf_page,
             index_folder,
             pending_open,
             confirm_open,
@@ -750,6 +767,10 @@ fn main() {
                 route_open(app.handle(), early);
             }
             app.manage(thumbnails::ThumbnailCache::new(app.path().app_cache_dir()?.join("thumbs")));
+            app.manage(doc_index::DocIndexCache::new(app.path().app_cache_dir()?.join("doc-index")));
+            let _ = std::thread::Builder::new().name("hmb-ocr-warmup".into()).spawn(|| {
+                ocr::warmup();
+            });
             #[cfg(target_os = "macos")]
             install_menu(app)?;
             let window = app

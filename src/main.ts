@@ -1,7 +1,7 @@
 import './style.css';
 import { defaultOptions, type Format, type Position, type ReaderAdapter, type ReaderOptions } from './types';
 import { nudgeFor, parsePlacement, placementOf, resolvePlacement, serialisePlacement, type Point } from './view-controls-position';
-import { desktop, native, state, browserFile, persist, openExternal, confirmDocument, touchDocument, openLibraryDocument, chooseDocument, getLibrary, imageFormats, locateLibraryDocument, saveTabs, type Opened, type Recent, type WindowState } from './bridge';
+import { desktop, native, state, browserFile, fileStamp, persist, openExternal, confirmDocument, touchDocument, openLibraryDocument, chooseDocument, getLibrary, imageFormats, locateLibraryDocument, saveAgentView, saveTabs, type Opened, type Recent, type WindowState } from './bridge';
 import { emptyLibrary, type Library } from './catalog-types';
 import { createLibrary, type LibraryPlace } from './library';
 import { formatProgress, progressOf, type Progress } from './progress';
@@ -42,10 +42,11 @@ import { Pane } from './pane';
 import { DEFAULT_PERCENT, MIN_SPLIT_WINDOW, PANE_IDS, boxes, evenRatio, fits, freeId, neighbour, panes as panesOf, receiver, removePane, renamePanes, setRatio, splitAt, splitPane, type Axis, type Direction, type Layout, type Path, type Rect } from './layout';
 import { createBody, createDivider, createRow, paintDivider, paintFold, paneMap, withoutIds, type SideView } from './split-view';
 import { hostSelectionText } from './pane-selection';
+import { findPhraseRange, normalizeQuery, rangeToNormalizedBox } from './text-match';
 import { createContextMenu, type MenuEntry } from './context-menu';
 import { loadAssignedArt } from './agent-appearance';
 import { mountAgentPresencePreview } from './agent-presence-preview';
-import { BRIEF_PREFIX, briefIdOf, createAgentFeed, handleControlRequest, isBriefPath, type ControlHost } from './control';
+import { BRIEF_PREFIX, briefIdOf, createAgentFeed, handleControlRequest, isBriefPath, shouldReuseOpenTab, type ControlHost } from './control';
 initAppearance();
 
 document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
@@ -141,18 +142,18 @@ let agentControl = false;
 const agentEvents = createAgentEvents(event => void native('control_event', { event }).catch(() => undefined), () => desktop && agentControl);
 /** The agents connected to the control socket (`hmb agents`) and what they just did; the app keeps the registry, the reader receives every change. */
 const agentFeed = createAgentFeed();
-let disposePresence: (() => void) | undefined;
+let presencePreview: ReturnType<typeof mountAgentPresencePreview> | undefined;
 function syncPresenceMount() {
   const shouldMount = desktop && agentControl;
-  if (shouldMount && !disposePresence) {
-    disposePresence = mountAgentPresencePreview(workspace, agentFeed, {
+  if (shouldMount && !presencePreview) {
+    presencePreview = mountAgentPresencePreview(workspace, agentFeed, {
       host: () => activePane().host,
       format: () => activePane().active?.format,
       positionLabel: () => activePane().position?.label,
     });
-  } else if (!shouldMount && disposePresence) {
-    disposePresence();
-    disposePresence = undefined;
+  } else if (!shouldMount && presencePreview) {
+    presencePreview.destroy();
+    presencePreview = undefined;
   }
 }
 function setControlState(status: { enabled: boolean; running: boolean } | null) {
@@ -266,6 +267,8 @@ type Tab = {
   brief?: boolean;
   /** True when the tab should not be recorded in Library, Recents, or saved sessions. */
   ephemeral?: boolean;
+  /** Disk mtime+size stamp from the last load, used to skip redundant reloads when switching to an unchanged open tab. */
+  diskStamp?: string;
 };
 
 function notify(message: string, retry = false) { $('notice').hidden = false; $('notice').querySelector('span')!.textContent = message; $('retry-save').hidden = !retry; }
@@ -666,6 +669,26 @@ const assistant = createAssistantPanel($('reader-layout'), {
     }; },
     goTo: async target => { const current = activePane().reader!; await current.goTo(target); return current.getPosition().label; },
     readText: async limit => activePane().reader?.readText?.(limit),
+    readBlocks: async (page, limit) => activePane().reader?.readBlocks?.(page, limit),
+    renderVisual: async options => activePane().reader?.renderVisual?.(options),
+    pointTo: async ({ page, box, note }) => {
+      const pane = activePane();
+      const current = pane.reader!;
+      const before = structuredClone(current.getPosition().locator);
+      if (page !== undefined) await current.goTo(String(page));
+      const where = current.getPosition().label;
+      // Wait one frame for the newly rendered page canvas to lay out before measuring its rect
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      presencePreview?.pointTo({
+        kind: 'claude',
+        name: 'Assistant',
+        page,
+        box,
+        note,
+        onBack: () => { void pane.reader?.restore(before); },
+      });
+      return where;
+    },
     search: async (query, options) => activePane().reader?.search?.(query, options),
     showMatch: async hit => { const current = activePane().reader!; await current.revealSearchMatch?.(hit); return current.getPosition().label; },
     outline: () => activePane().reader?.outline() ?? [],
@@ -823,6 +846,7 @@ async function load(open: () => Promise<Opened | null>, label = 'document', { ta
     if (!reload) staging.focus();
     candidate = undefined; staging = undefined; pane.cancelPending = undefined;
     if (held && focused !== held) { activateSide(held); (keep?.isConnected ? keep : held.pane.host)?.focus(); }
+    if (!tab.brief) void fileStamp(tab.path).then(stamp => { if (stamp) tab.diskStamp = stamp; });
     if (doc.warning) notify(doc.warning);
     if (!tab.ephemeral) {
       if (tab.format === 'epub') void homeThumbs.loadEpub(tab.path, () => Boolean(known(tab.path))).then(() => paintTabs());
@@ -1028,8 +1052,19 @@ const controlHost: ControlHost = {
     };
   },
   openFile: async (path, options) => {
-    const open = await requestOpener(path), existing = known(path);
+    const existing = known(path);
     const brief = isBriefPath(path);
+    const wantsNewSplit = Boolean(options.split && (!isSplit() || holder(path) === focused));
+    // Fast path: if the document is already live in a tab and both disk stamps are known and equal, activate it directly (~5 ms instead of re-parsing a large PDF).
+    if (existing?.reader && !brief && !wantsNewSplit) {
+      const currentStamp = await fileStamp(path);
+      if (shouldReuseOpenTab(currentStamp, existing.diskStamp, options.reload)) {
+        selectTab(existing.path);
+        const owner = holder(existing.path) ?? focused;
+        return { path: existing.path, title: tabTitle(existing), format: existing.format, paneId: owner.view.id, position: owner.pane.position?.label ?? existing.position?.label ?? '' };
+      }
+    }
+    const open = await requestOpener(path);
     // A split the window cannot make (too narrow or short, four panes already) opens the file as a tab instead, and the reply says why.
     let splitRefused: string | undefined;
     if (options.split && (!isSplit() || holder(path) === focused)) {
@@ -1070,9 +1105,19 @@ const controlHost: ControlHost = {
       else if (!splitRefused) openInSplit({ path: spec.path, name: spec.title, format: spec.format }, spec.split);
     } else if (existing) {
       const owner = holder(spec.path);
-      if (owner && owner !== focused) activateSide(owner);
-      existing.name = spec.title;
-      existing.format = spec.format;
+      if (spec.split && !isSplit()) {
+        splitRefused = openSplitReason(spec.path, spec.split);
+        if (!splitRefused) {
+          closeTab(spec.path);
+          openInSplit({ path: spec.path, name: spec.title, format: spec.format }, spec.split);
+        } else if (owner && owner !== focused) {
+          activateSide(owner);
+        }
+      } else if (owner && owner !== focused) {
+        activateSide(owner);
+      }
+      const cur = known(spec.path);
+      if (cur) { cur.name = spec.title; cur.format = spec.format; }
     }
     // Marked before this task ends: the split just made queued a session write, which must already see the brief as ephemeral.
     const target = known(spec.path);
@@ -1099,6 +1144,181 @@ const controlHost: ControlHost = {
     return reader.getPosition().label;
   },
   readText: async (limit, paneId) => sideById(paneId).pane.reader?.readText?.(limit),
+  readBlocks: async (page, limit, paneId) => sideById(paneId).pane.reader?.readBlocks?.(page, limit),
+  renderVisual: async (options, paneId) => sideById(paneId).pane.reader?.renderVisual?.(options),
+  saveViewImage: base64 => saveAgentView(base64),
+  pointTo: async ({ page, box, note, add, extraBoxes, agentKind, agentName }, paneId) => {
+    const side = sideById(paneId);
+    const reader = side.pane.reader;
+    if (!reader) throw new Error('No document is open.');
+    const before = structuredClone(reader.getPosition().locator);
+    let navigated = false;
+    if (page !== undefined) {
+      const alreadyShown = Boolean(side.shown?.host?.querySelector(`.pdf-page[data-page="${page}"]`));
+      if (!alreadyShown) {
+        await reader.goTo(String(page));
+        navigated = true;
+      }
+    }
+    const where = reader.getPosition().label;
+    if (navigated) {
+      await new Promise(resolve => requestAnimationFrame(resolve));
+    }
+    const latest = agentFeed.agents().slice().sort((a, b) => b.lastRequest - a.lastRequest)[0];
+    presencePreview?.pointTo({
+      kind: agentKind ?? latest?.kind ?? 'omp',
+      name: agentName ?? latest?.name ?? 'Agent',
+      page,
+      box,
+      note,
+      add,
+      extraBoxes,
+      onBack: () => { void side.pane.reader?.restore(before); },
+    });
+    return where;
+  },
+  pointMatch: async ({ query, page, matchAll, note, add, agentKind, agentName }, paneId) => {
+    const side = sideById(paneId);
+    const reader = side.pane.reader;
+    if (!reader) throw new Error('No document is open.');
+    const before = structuredClone(reader.getPosition().locator);
+    const fmt = side.shown?.format;
+    const latest = agentFeed.agents().slice().sort((a, b) => b.lastRequest - a.lastRequest)[0];
+    const kind = agentKind ?? latest?.kind ?? 'omp';
+    const name = agentName ?? latest?.name ?? 'Agent';
+    const onBack = () => { void side.pane.reader?.restore(before); };
+
+    const needle = normalizeQuery(query);
+    const bareNeedle = needle.replace(/[^\p{L}\p{N}]+/gu, '');
+    const words = needle.split(/\s+/).filter(Boolean);
+    const matchBlockIndices = (blocks: { text: string }[]): number[] => {
+      const exact = blocks.flatMap((b, i) => normalizeQuery(b.text) === needle ? [i] : []);
+      if (exact.length) return exact;
+      const sub = blocks.flatMap((b, i) => normalizeQuery(b.text).includes(needle) ? [i] : []);
+      if (sub.length) return sub;
+      if (bareNeedle.length >= 3) {
+        const bare = blocks.flatMap((b, i) => normalizeQuery(b.text).replace(/[^\p{L}\p{N}]+/gu, '').includes(bareNeedle) ? [i] : []);
+        if (bare.length) return bare;
+      }
+      if (words.length > 1) {
+        return blocks.flatMap((b, i) => {
+          const hay = normalizeQuery(b.text);
+          return words.every(w => hay.includes(w)) ? [i] : [];
+        });
+      }
+      return [];
+    };
+
+    if (fmt === 'pdf' && reader.readBlocks) {
+      let targetPage = page;
+      let data = await reader.readBlocks(targetPage, 24_000);
+      let indices = data ? matchBlockIndices(data.blocks) : [];
+
+      // Whole-document search when --page was omitted and the current page didn't contain the phrase
+      if (targetPage === undefined && !indices.length && reader.search) {
+        const found = await reader.search(query, { matchCase: false, wholeWord: false });
+        if (found?.hits.length) {
+          targetPage = found.hits[0].unit;
+          data = await reader.readBlocks(targetPage, 24_000);
+          indices = data ? matchBlockIndices(data.blocks) : [];
+        }
+      }
+
+      if (!data || !indices.length) {
+        throw new Error(
+          data?.imageOnly
+            ? `No text matched "${query}" on page ${data.page ?? targetPage ?? 1} (scanned page; pass --page N or --box).`
+            : `No text matched "${query}"${targetPage ? ` on page ${targetPage}` : ' in this document'}.`,
+        );
+      }
+
+      const resolvedPage = data.blocks[indices[0]].page ?? data.page ?? targetPage;
+      let navigated = false;
+      if (resolvedPage !== undefined) {
+        const alreadyShown = Boolean(side.shown?.host?.querySelector(`.pdf-page[data-page="${resolvedPage}"]`));
+        if (!alreadyShown) {
+          await reader.goTo(String(resolvedPage));
+          navigated = true;
+        }
+      }
+      if (navigated) await new Promise(resolve => requestAnimationFrame(resolve));
+
+      const chosenIndices = matchAll ? indices.slice(0, 12) : [indices[0]];
+      const boxes: [number, number, number, number][] = chosenIndices.map(i => data!.blocks[i].box);
+
+      // Sub-block exact-phrase refinement on native text PDFs via mounted .textLayer Range
+      if (chosenIndices.length === 1 && resolvedPage !== undefined) {
+        const pageEl = side.shown?.host?.querySelector<HTMLElement>(`.pdf-page[data-page="${resolvedPage}"]`);
+        const textLayer = pageEl?.querySelector<HTMLElement>('.textLayer');
+        if (pageEl && textLayer) {
+          const range = findPhraseRange(textLayer, query);
+          const tight = range ? rangeToNormalizedBox(range, pageEl) : null;
+          if (tight) boxes[0] = tight;
+        }
+      }
+
+      const lastIdx = chosenIndices[chosenIndices.length - 1];
+      const extraBoxes = boxes.slice(0, -1).map((b, idx) => ({
+        page: resolvedPage,
+        box: b,
+        note: note ?? data!.blocks[chosenIndices[idx]].text.slice(0, 48),
+      }));
+      presencePreview?.pointTo({
+        kind,
+        name,
+        page: resolvedPage,
+        box: boxes[boxes.length - 1],
+        note,
+        add,
+        extraBoxes,
+        onBack,
+      });
+      return {
+        position: reader.getPosition().label,
+        box: boxes[boxes.length - 1],
+        ...(boxes.length > 1 ? { boxes, count: boxes.length } : {}),
+        page: resolvedPage,
+        block: lastIdx,
+        matchedText: data.blocks[lastIdx].text,
+      };
+    }
+
+    // Markdown, TXT, EPUB: search -> reveal -> exact DOM Range rect
+    if (!reader.search) throw new Error('This document cannot be searched for text matches.');
+    const found = await reader.search(query, { matchCase: false, wholeWord: false });
+    if (found.unavailable) throw new Error(found.unavailable);
+    if (!found.hits.length) throw new Error(`No text matched "${query}" in this document.`);
+    await reader.revealSearchMatch?.(found.hits[0]);
+    await new Promise(resolve => requestAnimationFrame(resolve));
+
+    const host = side.shown?.host;
+    let box: [number, number, number, number] = [0.05, 0.35, 0.9, 0.08];
+    if (host) {
+      const col = host.querySelector<HTMLElement>('.reader-text-content') ?? host;
+      const range = findPhraseRange(col, query);
+      const tight = range ? rangeToNormalizedBox(range, col) : null;
+      if (tight) {
+        box = tight;
+      } else {
+        const hitEl = host.querySelector<HTMLElement>('mark.search-hit');
+        if (hitEl) {
+          const cr = col.getBoundingClientRect();
+          const hr = hitEl.getBoundingClientRect();
+          if (cr.width > 0 && cr.height > 0 && hr.width > 0 && hr.height > 0) {
+            const c01 = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 1000) / 1000;
+            box = [c01((hr.left - cr.left) / cr.width), c01((hr.top - cr.top) / cr.height), c01(hr.width / cr.width), c01(hr.height / cr.height)];
+          }
+        }
+      }
+    }
+    presencePreview?.pointTo({ kind, name, box, note, add, onBack });
+    return {
+      position: reader.getPosition().label,
+      box,
+      matchedText: found.hits[0].excerpt || found.hits[0].text,
+    };
+  },
+  clearPoint: () => { presencePreview?.clearPoint(); },
   selection: paneId => paneSelection(sideById(paneId)),
   closeTab: target => {
     const closed: string[] = [];

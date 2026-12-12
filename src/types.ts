@@ -15,6 +15,17 @@ export type Position = {
   /** True while a page on screen has no text layer, so its text cannot be selected or searched. */
   imageOnly?: boolean;
 };
+/** A text block on a page with normalized 0..1 coordinates (top-left origin, in displayed orientation). */
+export type TextBlock = { page?: number; text: string; box: [number, number, number, number] };
+/** A rendered visual snapshot (single page or numbered contact sheet) for multimodal BYOK/agent reading. */
+export type VisualSnapshot = {
+  label: string;
+  mediaType: 'image/jpeg' | 'image/png';
+  base64: string;
+  width: number;
+  height: number;
+  pages?: number[];
+};
 /** A contents entry. `depth` (0 for top level) and `page` are given by adapters whose contents nest or number their pages. */
 export type OutlineItem = { label: string; target: string; depth?: number; page?: string };
 /** How a reflowable document lays out: one page at a time, or one continuous column. */
@@ -124,6 +135,16 @@ export interface ReaderAdapter {
    * At most `limit` characters. Absent when the format has no text at all (images).
    */
   readText?(limit: number): Promise<{ label: string; text: string }>;
+  /**
+   * Tier 1 structured layout reading: groups page text into blocks with normalized 0..1 bounding boxes
+   * `[x, y, w, h]` so an assistant can read layout and point back accurately without vision tokens.
+   */
+  readBlocks?(page?: number, limit?: number): Promise<{ label: string; page?: number; imageOnly?: boolean; blocks: TextBlock[] }>;
+  /**
+   * Tier 2 visual reading: renders a single page or a numbered multi-page contact sheet (up to 12 pages)
+   * as an inline JPEG/PNG snapshot for scanned PDFs, diagrams, charts, and images.
+   */
+  renderVisual?(options?: { page?: number; pages?: number[]; maxEdge?: number; grid?: boolean }): Promise<VisualSnapshot>;
   /**
    * The zoom being drawn now, as the level the interface shows (1 = actual size), also while a fit is in force and the window
    * decides it. Absent when the format does not zoom, or nothing is drawn yet.

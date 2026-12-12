@@ -32,7 +32,7 @@ describe('agent presence overlay', () => {
     const workspace = document.createElement('div');
     document.body.append(workspace);
     const feed = createMockFeed();
-    const dispose = mountAgentPresencePreview(workspace, feed, {
+    const handle = mountAgentPresencePreview(workspace, feed, {
       host: () => workspace,
       format: () => 'md',
       positionLabel: () => 'Top',
@@ -53,7 +53,7 @@ describe('agent presence overlay', () => {
     expect(dock.hidden).toBe(true);
     expect(workspace.querySelectorAll('.agent-preview-item')).toHaveLength(0);
 
-    dispose();
+    handle.destroy();
     expect(workspace.querySelector('.agent-preview-dock')).toBeNull();
   });
 
@@ -62,7 +62,7 @@ describe('agent presence overlay', () => {
     const workspace = document.createElement('div');
     document.body.append(workspace);
     const feed = createMockFeed();
-    const dispose = mountAgentPresencePreview(workspace, feed, {
+    const handle = mountAgentPresencePreview(workspace, feed, {
       host: () => workspace,
       format: () => 'md',
       positionLabel: () => 'Top',
@@ -77,7 +77,7 @@ describe('agent presence overlay', () => {
     vi.advanceTimersByTime(100);
     expect(workspace.querySelector<HTMLElement>('.agent-flyer')!.hidden).toBe(false);
 
-    dispose();
+    handle.destroy();
   });
 
   it('lands deterministically at the same position on repeated shows of the same document and skips flying with no host', () => {
@@ -88,7 +88,7 @@ describe('agent presence overlay', () => {
     const feed = createMockFeed();
 
     // No host -> does not fly
-    const disposeNoHost = mountAgentPresencePreview(workspace, feed, {
+    const handleNoHost = mountAgentPresencePreview(workspace, feed, {
       host: () => undefined,
       format: () => undefined,
       positionLabel: () => undefined,
@@ -96,10 +96,10 @@ describe('agent presence overlay', () => {
     feed.pushAction({ agent: { kind: 'omp', name: 'omp', pid: 1 }, method: 'show', path: '/a.md' });
     vi.advanceTimersByTime(100);
     expect(workspace.querySelector<HTMLElement>('.agent-flyer')!.hidden).toBe(true);
-    disposeNoHost();
+    handleNoHost.destroy();
 
     // With host -> two shows land at the exact same transform
-    const dispose = mountAgentPresencePreview(workspace, feed, {
+    const handle = mountAgentPresencePreview(workspace, feed, {
       host: () => workspace,
       format: () => 'md',
       positionLabel: () => 'Top',
@@ -114,7 +114,7 @@ describe('agent presence overlay', () => {
     vi.advanceTimersByTime(100);
     expect(flyer.style.transform).toBe(firstTransform);
 
-    dispose();
+    handle.destroy();
   });
 
   it('sets data-motion="off" and places the flyer with zero intermediate frames when effects are off', () => {
@@ -125,7 +125,7 @@ describe('agent presence overlay', () => {
     const workspace = document.createElement('div');
     document.body.append(workspace);
     const feed = createMockFeed();
-    const dispose = mountAgentPresencePreview(workspace, feed, {
+    const handle = mountAgentPresencePreview(workspace, feed, {
       host: () => workspace,
       format: () => 'md',
       positionLabel: () => 'Top',
@@ -143,6 +143,6 @@ describe('agent presence overlay', () => {
     expect(card.classList.contains('is-shown')).toBe(true);
     expect(rafSpy).not.toHaveBeenCalled();
 
-    dispose();
+    handle.destroy();
   });
 });

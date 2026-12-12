@@ -1699,55 +1699,125 @@ dialog, dialog.drop, #settings, .tab-menu, .zoom-menu { background-image: var(--
 .agent-preview-item:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); }
 .agent-preview-item.is-active { background: color-mix(in srgb, var(--accent) 16%, transparent); }
 
-/* Focus Halo document overlay (brief pulse -> settles to a quiet hairline) */
-.agent-indicator-layer { position: fixed; inset: 0; z-index: 34; pointer-events: none; }
+/* Focus Halo document overlay (Layer A: page-anchored % coords inside .pdf-page; Layer B: pane-level carrier & tether) */
+.agent-indicator-layer { position: fixed; inset: 0; z-index: 17; pointer-events: none; --indicator-scale: 1; }
 .agent-indicator-layer[hidden] { display: none; }
-.agent-target-box {
-  position: fixed; box-sizing: border-box;
-  border: 1.5px solid color-mix(in srgb, var(--a) 38%, transparent);
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--a) 4%, transparent);
+.agent-page-overlay { position: absolute; inset: 0; z-index: 4; pointer-events: none; --indicator-scale: 1; }
+.agent-target-box,
+.agent-pinned-box {
+  position: fixed; box-sizing: border-box; pointer-events: none;
+  border: calc(2px * var(--indicator-scale, 1)) solid var(--a);
+  border-radius: calc(6px * var(--indicator-scale, 1));
+  background: color-mix(in srgb, var(--a) 14%, transparent);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .26), 0 0 12px color-mix(in srgb, var(--a) 32%, transparent);
   opacity: 0;
 }
+.agent-page-overlay .agent-target-box,
+.agent-page-overlay .agent-pinned-box { position: absolute; }
 .agent-target-box[hidden], .agent-tether[hidden] { display: none; }
 .agent-tether { position: fixed; height: 0; border-top: 1px solid color-mix(in srgb, var(--a) 72%, transparent); opacity: 0; transform-origin: left center; }
 @keyframes agent-halo-pulse {
-  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--a) 55%, transparent); background: color-mix(in srgb, var(--a) 16%, transparent); border-color: var(--a); }
-  55% { box-shadow: 0 0 0 8px color-mix(in srgb, var(--a) 0%, transparent); background: color-mix(in srgb, var(--a) 8%, transparent); border-color: color-mix(in srgb, var(--a) 70%, transparent); }
-  100% { box-shadow: 0 0 0 0 transparent; background: color-mix(in srgb, var(--a) 4%, transparent); border-color: color-mix(in srgb, var(--a) 38%, transparent); }
+  0% {
+    box-shadow: 0 0 0 2px var(--a), 0 0 0 10px color-mix(in srgb, var(--a) 38%, transparent);
+    background: color-mix(in srgb, var(--a) 28%, transparent);
+    border-color: var(--a);
+  }
+  55% {
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, .32), 0 0 18px color-mix(in srgb, var(--a) 45%, transparent);
+    background: color-mix(in srgb, var(--a) 18%, transparent);
+    border-color: var(--a);
+  }
+  100% {
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, .26), 0 0 12px color-mix(in srgb, var(--a) 32%, transparent);
+    background: color-mix(in srgb, var(--a) 14%, transparent);
+    border-color: var(--a);
+  }
 }
-.agent-indicator-layer.is-active .agent-target-box {
+:is(.agent-indicator-layer, .agent-page-overlay).is-active .agent-target-box,
+:is(.agent-indicator-layer, .agent-page-overlay).is-active .agent-pinned-box {
   opacity: 1;
-  animation: agent-halo-pulse .95s cubic-bezier(.16, 1, .3, 1) forwards;
+  animation: agent-halo-pulse .9s cubic-bezier(.16, 1, .3, 1) forwards;
 }
-.agent-indicator-layer.is-active .agent-tether { opacity: .45; }
-.agent-indicator-layer[data-motion=off] .agent-target-box,
+:is(.agent-indicator-layer, .agent-page-overlay).is-settled .agent-target-box,
+:is(.agent-indicator-layer, .agent-page-overlay).is-settled .agent-pinned-box {
+  opacity: 1;
+  animation: none;
+}
+.agent-box-num {
+  position: absolute;
+  top: calc(-11px * var(--indicator-scale, 1));
+  left: calc(-11px * var(--indicator-scale, 1));
+  min-width: calc(20px * var(--indicator-scale, 1));
+  height: calc(20px * var(--indicator-scale, 1));
+  padding: 0 5px; border-radius: 999px;
+  background: var(--a); color: var(--agent-ink, #14120f);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .35);
+  display: inline-flex; align-items: center; justify-content: center;
+  font: 700 calc(11px * var(--indicator-scale, 1))/1 var(--font-mono);
+}
+.agent-indicator-layer.is-active .agent-tether { opacity: .6; }
+:is(.agent-indicator-layer, .agent-page-overlay)[data-motion=off] .agent-target-box,
+:is(.agent-indicator-layer, .agent-page-overlay)[data-motion=off] .agent-pinned-box,
 .agent-indicator-layer[data-motion=off] .agent-tether {
   animation: none !important; transition: none !important;
 }
 
-/* Floating 30 px agent marker + compact centred card below the icon (clickable to return to dock). */
+/* Floating 30 px agent marker + smart-margin / edge-docked comment card (detached so page text stays uncovered). */
 .agent-flyer {
-  position: fixed; left: 0; top: 0; z-index: 38;
-  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  position: fixed; left: 0; top: 0; z-index: 18;
+  display: flex; align-items: center; gap: 10px;
   pointer-events: none; will-change: transform;
+  transition: opacity .16s ease;
 }
+.agent-flyer.is-flying { z-index: 22; }
+.agent-flyer.is-offscreen { opacity: 0; pointer-events: none; }
 .agent-flyer[hidden] { display: none; }
 .agent-flyer-card {
-  display: flex; flex-direction: column; align-items: center; gap: 1px;
-  max-width: 56px; padding: 3px 5px; border-radius: 6px;
-  background: var(--card); border: 1px solid var(--border);
-  box-shadow: 0 4px 12px #0003;
-  font: 600 11px/1.2 var(--font-mono); color: var(--fg); cursor: pointer;
-  opacity: 0; transform: translateY(-4px); pointer-events: none;
+  position: fixed; z-index: 20;
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 5px 7px 5px 11px; border-radius: 10px;
+  background: color-mix(in srgb, var(--card) 95%, transparent);
+  border: 1px solid color-mix(in srgb, var(--a, var(--accent)) 40%, var(--border));
+  box-shadow: 0 6px 18px #0004; backdrop-filter: blur(10px);
+  font: 600 11px/1.35 var(--font-mono); color: var(--fg);
+  opacity: 0; pointer-events: none;
   transition: opacity .22s ease, transform .26s cubic-bezier(.16, 1, .3, 1);
 }
-.agent-flyer-card.is-shown { opacity: 1; transform: translateY(0); pointer-events: auto; }
-.agent-flyer-card:hover { border-color: var(--a); }
-.agent-flyer-name, .agent-flyer-badge {
-  display: block; max-width: 46px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+.agent-flyer-card[data-placement=margin-right],
+.agent-flyer-card[data-placement=margin-left] {
+  flex-direction: column; align-items: flex-start; gap: 6px;
+  padding: 7px 9px; border-radius: 8px;
+  white-space: normal; word-break: break-word;
+  transform: translateY(-50%) translateX(-6px);
 }
-.agent-flyer-badge { color: var(--muted); font-weight: 500; }
-.agent-flyer[data-motion=off] .agent-flyer-card {
+.agent-flyer-card[data-placement=margin-left] { transform: translateY(-50%) translateX(6px); }
+.agent-flyer-card[data-placement=margin-right].is-shown,
+.agent-flyer-card[data-placement=margin-left].is-shown {
+  opacity: 1; transform: translateY(-50%) translateX(0); pointer-events: auto;
+}
+.agent-flyer-card[data-placement=dock-bottom] {
+  border-radius: 999px; white-space: nowrap;
+  transform: translate(-50%, 8px);
+}
+.agent-flyer-card[data-placement=dock-bottom].is-shown {
+  opacity: 1; transform: translate(-50%, 0); pointer-events: auto;
+}
+.agent-flyer-card.is-offscreen { opacity: 0 !important; pointer-events: none !important; }
+.agent-flyer-text {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis;
+}
+.agent-flyer-card[data-placement=margin-right] .agent-flyer-text,
+.agent-flyer-card[data-placement=margin-left] .agent-flyer-text {
+  overflow: visible; text-overflow: clip;
+}
+.agent-flyer-back {
+  flex: 0 0 auto;
+  padding: 2px 7px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--surface); color: var(--fg); cursor: pointer;
+  font: 600 11px/1.2 var(--font-ui);
+}
+.agent-flyer-back:hover { border-color: var(--a, var(--accent)); color: var(--a, var(--accent)); }
+.agent-flyer[data-motion=off],
+.agent-flyer-card[data-motion=off] {
   animation: none !important; transition: none !important;
 }
