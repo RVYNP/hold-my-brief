@@ -8,7 +8,7 @@
 import type { LibraryDocument } from './catalog-types';
 import type { LibraryFilterResult } from './library';
 import type { SearchHit, SearchOptions } from './search';
-import type { OutlineItem } from './types';
+import type { OutlineItem, TextBlock, VisualSnapshot } from './types';
 
 export const BRIEF_PREFIX = 'hold-my-brief:brief/';
 export const isBriefPath = (path: string) => path.startsWith(BRIEF_PREFIX);
@@ -55,18 +55,41 @@ export type ControlStatusSnapshot = {
   } | null;
 };
 
+/** Whether `openFile` may activate an already-live tab without reloading from disk (requires both stamps known and equal). */
+export function shouldReuseOpenTab(
+  currentStamp: string | null | undefined,
+  diskStamp: string | null | undefined,
+  forceReload = false,
+): boolean {
+  return !forceReload && Boolean(currentStamp && diskStamp && currentStamp === diskStamp);
+}
+
 /** Where a `show` or `brief` request opened. `splitRefused` is why a requested split was not made (the document opened as a tab instead). */
 export type ControlOpened = { path: string; title: string; format: string; paneId: string; position: string; splitRefused?: string };
 
 export type ControlHost = {
   status: () => ControlStatusSnapshot;
-  openFile: (path: string, options: { ephemeral?: boolean; split?: 'right' | 'down' }) => Promise<ControlOpened>;
+  openFile: (path: string, options: { ephemeral?: boolean; split?: 'right' | 'down'; reload?: boolean }) => Promise<ControlOpened>;
   openBrief: (spec: { id: string; path: string; title: string; format: string; split?: 'right' | 'down' }) => Promise<ControlOpened>;
   goTo: (target: string, paneId?: string) => Promise<string>;
   outline: (paneId?: string) => OutlineItem[];
   search: (query: string, options: SearchOptions, paneId?: string) => Promise<{ hits: SearchHit[]; truncated: boolean; unavailable?: string } | undefined>;
   showMatch: (hit: SearchHit, query: string, paneId?: string) => Promise<string>;
   readText: (limit: number, paneId?: string) => Promise<{ label: string; text: string } | undefined>;
+  readBlocks?: (page?: number, limit?: number, paneId?: string) => Promise<{ label: string; page?: number; imageOnly?: boolean; blocks: TextBlock[] } | undefined>;
+  renderVisual?: (options?: { page?: number; pages?: number[]; maxEdge?: number; grid?: boolean }, paneId?: string) => Promise<VisualSnapshot | undefined>;
+  saveViewImage?: (base64: string) => Promise<string>;
+  pointTo?: (target: { page?: number; box: [number, number, number, number]; note?: string; add?: boolean; extraBoxes?: { page?: number; box: [number, number, number, number]; note?: string }[]; agentKind?: string; agentName?: string }, paneId?: string) => Promise<string>;
+  pointMatch?: (target: { query: string; page?: number; matchAll?: boolean; note?: string; add?: boolean; agentKind?: string; agentName?: string }, paneId?: string) => Promise<{
+    position: string;
+    box: [number, number, number, number];
+    boxes?: [number, number, number, number][];
+    count?: number;
+    page?: number;
+    block?: number;
+    matchedText?: string;
+  }>;
+  clearPoint?: () => void;
   selection: (paneId?: string) => string;
   closeTab: (target: { id?: string; path?: string; allBriefs?: boolean }) => string[];
   setAppearance: (change: { mode?: string; theme?: string; page?: string }) => string;
@@ -147,7 +170,8 @@ export async function handleControlRequest(host: ControlHost, method: string, ra
       if (!path) throw new Error('show requires a file path.');
       const ephemeral = params.ephemeral === true;
       const split = asSplit(params.split);
-      const opened = await host.openFile(path, { ephemeral, split });
+      const reload = params.reload === true;
+      const opened = await host.openFile(path, { ephemeral, split, reload });
       const jumped = await applyJumpAndFind(
         host,
         {
@@ -215,6 +239,17 @@ export async function handleControlRequest(host: ControlHost, method: string, ra
       }
       const rawLimit = typeof params.limit === 'number' && Number.isFinite(params.limit) ? Math.floor(params.limit) : DEFAULT_READ_LIMIT;
       const limit = Math.max(100, Math.min(MAX_READ_LIMIT, rawLimit));
+      if (params.boxes === true && host.readBlocks) {
+        const page = typeof params.page === 'number' && Number.isInteger(params.page) ? params.page : undefined;
+        const data = await host.readBlocks(page, limit, paneId);
+        if (!data) throw new Error('Structured blocks are only available for PDFs.');
+        return {
+          path: active?.path ?? null,
+          title: active?.title ?? null,
+          format: active?.format ?? null,
+          ...data,
+        };
+      }
       const read = await host.readText(limit, paneId);
       if (!read) throw new Error('No readable text document is open.');
       return {
@@ -252,12 +287,184 @@ export async function handleControlRequest(host: ControlHost, method: string, ra
     }
 
     case 'goto': {
-      const paneId = asStr(params.paneId);
+      let paneId = asStr(params.paneId);
+      const explicitPath = asStr(params.path);
+      const expectPath = asStr(params.expect);
+      if (explicitPath) {
+        if (shownIn(host, paneId).path !== explicitPath) {
+          const opened = await host.openFile(explicitPath, {});
+          paneId = opened.paneId;
+        }
+      } else if (expectPath) {
+        const cur = shownIn(host, paneId);
+        if (cur.path !== expectPath) {
+          throw new Error(`Expected "${expectPath}" to be shown, but "${cur.path ?? 'none'}" is active.`);
+        }
+      }
       const heading = asStr(params.heading);
       const target = asStr(params.target) ?? (heading ? resolveHeadingTarget(host.outline(paneId), heading) : undefined);
       if (!target) throw new Error(heading ? `Heading not found: "${heading}".` : 'goto requires a target.');
       const position = await host.goTo(target, paneId);
       return { position, ...shownIn(host, paneId) };
+    }
+
+    case 'view': {
+      if (!host.renderVisual || !host.saveViewImage) throw new Error('Visual page rendering is unavailable.');
+      let paneId = asStr(params.paneId);
+      const explicitPath = asStr(params.path);
+      const expectPath = asStr(params.expect);
+      if (explicitPath) {
+        if (shownIn(host, paneId).path !== explicitPath) {
+          const opened = await host.openFile(explicitPath, {});
+          paneId = opened.paneId;
+        }
+      } else if (expectPath) {
+        const cur = shownIn(host, paneId);
+        if (cur.path !== expectPath) {
+          throw new Error(`Expected "${expectPath}" to be shown, but "${cur.path ?? 'none'}" is active.`);
+        }
+      }
+      const page = typeof params.page === 'number' && Number.isInteger(params.page) ? params.page : undefined;
+      const pages = Array.isArray(params.pages)
+        ? params.pages.filter((n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 1).slice(0, 12)
+        : undefined;
+      const maxEdge = typeof params.maxEdge === 'number' && Number.isFinite(params.maxEdge) ? Math.floor(params.maxEdge) : undefined;
+      const grid = params.grid === true;
+      const snap = await host.renderVisual({ page, pages: pages?.length ? pages : undefined, maxEdge, ...(grid ? { grid: true } : {}) }, paneId);
+      if (!snap) throw new Error('Visual view is only available for PDFs and images.');
+      const image = await host.saveViewImage(snap.base64);
+      return {
+        ...shownIn(host, paneId),
+        label: snap.label,
+        image,
+        width: snap.width,
+        height: snap.height,
+        ...(snap.pages ? { pages: snap.pages } : {}),
+        ...(grid ? { grid: true } : {}),
+      };
+    }
+
+    case 'point': {
+      if (params.clear === true) {
+        host.clearPoint?.();
+        return { cleared: true };
+      }
+      if (!host.pointTo) throw new Error('Pointing is unavailable.');
+      let paneId = asStr(params.paneId);
+      const explicitPath = asStr(params.path);
+      const expectPath = asStr(params.expect);
+      if (explicitPath) {
+        if (shownIn(host, paneId).path !== explicitPath) {
+          const opened = await host.openFile(explicitPath, {});
+          paneId = opened.paneId;
+        }
+      } else if (expectPath) {
+        const cur = shownIn(host, paneId);
+        if (cur.path !== expectPath) {
+          throw new Error(`Expected "${expectPath}" to be shown, but "${cur.path ?? 'none'}" is active.`);
+        }
+      }
+      const parseBox = (raw: unknown): [number, number, number, number] | undefined =>
+        Array.isArray(raw) && raw.length === 4 && raw.every(n => typeof n === 'number' && Number.isFinite(n))
+          ? [raw[0], raw[1], raw[2], raw[3]]
+          : undefined;
+      const page = typeof params.page === 'number' && Number.isInteger(params.page) ? params.page : undefined;
+      const note = asStr(params.note);
+      const add = params.add === true;
+      const agentKind = asStr(params.agentKind);
+      const agentName = asStr(params.agentName);
+
+      if (Array.isArray(params.boxes) && params.boxes.length > 0) {
+        const items: { page?: number; box: [number, number, number, number]; note?: string }[] = [];
+        for (const entry of params.boxes.slice(0, 16)) {
+          const direct = parseBox(entry);
+          if (direct) {
+            items.push({ page, box: direct, note });
+            continue;
+          }
+          const obj = asObj(entry);
+          const b = parseBox(obj.box);
+          if (!b) throw new Error('Each item in boxes must be [x,y,w,h] or { box: [x,y,w,h], note?, page? }.');
+          const itemPage = typeof obj.page === 'number' && Number.isInteger(obj.page) ? obj.page : page;
+          items.push({ page: itemPage, box: b, note: asStr(obj.note) ?? note });
+        }
+        const last = items[items.length - 1];
+        const extraBoxes = items.slice(0, -1);
+        const position = await host.pointTo(
+          { page: last.page, box: last.box, note: last.note, add, extraBoxes, agentKind, agentName },
+          paneId,
+        );
+        return {
+          position,
+          count: items.length,
+          boxes: items.map(it => it.box),
+          ...(add ? { added: true } : {}),
+          ...shownIn(host, paneId),
+        };
+      }
+
+      const box = parseBox(params.box);
+      const blockIdx = typeof params.block === 'number' && Number.isInteger(params.block) ? params.block : undefined;
+      const matchQuery = asStr(params.match);
+      const matchAll = params.matchAll === true;
+      if (box) {
+        const position = await host.pointTo({ page, box, note, add, agentKind, agentName }, paneId);
+        return { position, box, ...(add ? { added: true } : {}), ...(note ? { note } : {}), ...shownIn(host, paneId) };
+      }
+      if (matchQuery && host.pointMatch) {
+        const hit = await host.pointMatch({ query: matchQuery, page, matchAll, note, add, agentKind, agentName }, paneId);
+        return {
+          ...hit,
+          ...(add ? { added: true } : {}),
+          ...(note ? { note } : {}),
+          ...shownIn(host, paneId),
+        };
+      }
+      if (blockIdx !== undefined || matchQuery) {
+        if (!host.readBlocks) throw new Error('Block lookup is unavailable.');
+        const data = await host.readBlocks(page, MAX_READ_LIMIT, paneId);
+        if (!data) throw new Error('Structured blocks are only available for PDFs.');
+        let resolvedIdx = -1;
+        if (blockIdx !== undefined) {
+          if (blockIdx < 0 || blockIdx >= data.blocks.length) {
+            throw new Error(`Block ${blockIdx} not found on page ${data.page ?? page ?? 1} (has ${data.blocks.length} blocks).`);
+          }
+          resolvedIdx = blockIdx;
+        } else if (matchQuery) {
+          const needle = matchQuery.toLocaleLowerCase();
+          resolvedIdx = data.blocks.findIndex(b => b.text.trim().toLocaleLowerCase() === needle);
+          if (resolvedIdx < 0) resolvedIdx = data.blocks.findIndex(b => b.text.toLocaleLowerCase().includes(needle));
+          if (resolvedIdx < 0) {
+            const words = needle.split(/\s+/).filter(Boolean);
+            if (words.length > 1) {
+              resolvedIdx = data.blocks.findIndex(b => {
+                const hay = b.text.toLocaleLowerCase();
+                return words.every(w => hay.includes(w));
+              });
+            }
+          }
+          if (resolvedIdx < 0) {
+            throw new Error(
+              data.imageOnly
+                ? `No text block matched "${matchQuery}" on page ${data.page ?? page ?? 1} (scanned/image-only page; run OCR or pass --box).`
+                : `No text block matched "${matchQuery}" on page ${data.page ?? page ?? 1}.`,
+            );
+          }
+        }
+        const chosen = data.blocks[resolvedIdx];
+        const targetPage = chosen.page ?? data.page ?? page;
+        const position = await host.pointTo({ page: targetPage, box: chosen.box, note, add, agentKind, agentName }, paneId);
+        return {
+          position,
+          box: chosen.box,
+          block: resolvedIdx,
+          matchedText: chosen.text,
+          ...(add ? { added: true } : {}),
+          ...(note ? { note } : {}),
+          ...shownIn(host, paneId),
+        };
+      }
+      throw new Error('point requires --box x,y,w,h, --boxes <json>, --block <index>, --match "<phrase>", or --clear.');
     }
 
     case 'outline': {

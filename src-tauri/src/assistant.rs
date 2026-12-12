@@ -263,9 +263,20 @@ fn request_object(body: &Value) -> Result<&Map<String, Value>, String> {
     body.as_object().ok_or_else(|| "The assistant request must be a JSON object.".to_string())
 }
 
-/// Anthropic content blocks the assistant may send: text, its own tool calls and their results.
-/// Anything else (`image`, `document`, search results, ...) can make the provider fetch a URL
-/// or file, so it is refused, and each kept block is rebuilt from the fields its type needs.
+/// Max inline base64 payload per image (~2.2 MB decoded) and max images per request.
+const MAX_IMAGE_B64_LEN: usize = 3_000_000;
+const MAX_IMAGES_PER_REQUEST: usize = 8;
+const ALLOWED_IMAGE_MIMES: [&str; 2] = ["image/jpeg", "image/png"];
+
+fn is_valid_base64(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= MAX_IMAGE_B64_LEN
+        && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=')
+}
+
+/// Anthropic content blocks the assistant may send: text, inline base64 PNG/JPEG images,
+/// its own tool calls and their results. Remote URLs (`source.type == "url"`), `document`,
+/// and server-side search results are always refused, and each kept block is rebuilt from an allow-list.
 fn sanitize_text_block(block: &Value) -> Result<Value, String> {
     let text = block
         .get("text")
@@ -275,18 +286,66 @@ fn sanitize_text_block(block: &Value) -> Result<Value, String> {
     Ok(serde_json::json!({ "type": "text", "text": text }))
 }
 
+fn sanitize_anthropic_image_block(block: &Value) -> Result<Value, String> {
+    let source = block
+        .get("source")
+        .and_then(Value::as_object)
+        .filter(|_| block.get("type").and_then(Value::as_str) == Some("image"))
+        .ok_or_else(|| ONLY_OWN_TOOLS.to_string())?;
+    let kind = source.get("type").and_then(Value::as_str);
+    let media_type = source.get("media_type").and_then(Value::as_str);
+    let data = source.get("data").and_then(Value::as_str);
+    match (kind, media_type, data) {
+        (Some("base64"), Some(mt), Some(d)) if ALLOWED_IMAGE_MIMES.contains(&mt) && is_valid_base64(d) => {
+            Ok(serde_json::json!({
+                "type": "image",
+                "source": { "type": "base64", "media_type": mt, "data": d }
+            }))
+        }
+        _ => Err(ONLY_OWN_TOOLS.to_string()),
+    }
+}
+
 fn sanitize_text_blocks(blocks: &Value) -> Result<Value, String> {
     let blocks = blocks.as_array().ok_or_else(|| ONLY_OWN_TOOLS.to_string())?;
     Ok(Value::Array(blocks.iter().map(sanitize_text_block).collect::<Result<Vec<_>, _>>()?))
+}
+
+fn count_image(images: &mut usize) -> Result<(), String> {
+    *images += 1;
+    if *images > MAX_IMAGES_PER_REQUEST {
+        return Err(ONLY_OWN_TOOLS.to_string());
+    }
+    Ok(())
+}
+
+fn sanitize_tool_result_blocks(blocks: &Value, images: &mut usize) -> Result<Value, String> {
+    let blocks = blocks.as_array().ok_or_else(|| ONLY_OWN_TOOLS.to_string())?;
+    let mut out = Vec::with_capacity(blocks.len());
+    for block in blocks {
+        match block.get("type").and_then(Value::as_str) {
+            Some("text") => out.push(sanitize_text_block(block)?),
+            Some("image") => {
+                count_image(images)?;
+                out.push(sanitize_anthropic_image_block(block)?);
+            }
+            _ => return Err(ONLY_OWN_TOOLS.to_string()),
+        }
+    }
+    Ok(Value::Array(out))
 }
 
 fn string_field(block: &Value, field: &str) -> Result<Value, String> {
     block.get(field).filter(|value| value.is_string()).cloned().ok_or_else(|| ONLY_OWN_TOOLS.to_string())
 }
 
-fn sanitize_content_block(block: &Value) -> Result<Value, String> {
+fn sanitize_content_block(block: &Value, images: &mut usize) -> Result<Value, String> {
     match block.get("type").and_then(Value::as_str) {
         Some("text") => sanitize_text_block(block),
+        Some("image") => {
+            count_image(images)?;
+            sanitize_anthropic_image_block(block)
+        }
         Some("tool_use") => {
             let input = block
                 .get("input")
@@ -307,7 +366,7 @@ fn sanitize_content_block(block: &Value) -> Result<Value, String> {
                     clean.insert("content".to_string(), content.clone());
                 }
                 Some(content) => {
-                    clean.insert("content".to_string(), sanitize_text_blocks(content)?);
+                    clean.insert("content".to_string(), sanitize_tool_result_blocks(content, images)?);
                 }
             }
             match block.get("is_error") {
@@ -323,7 +382,7 @@ fn sanitize_content_block(block: &Value) -> Result<Value, String> {
     }
 }
 
-fn sanitize_message(message: &Value) -> Result<Value, String> {
+fn sanitize_message(message: &Value, images: &mut usize) -> Result<Value, String> {
     let object = message
         .as_object()
         .ok_or_else(|| "Each assistant message must be a JSON object.".to_string())?;
@@ -335,7 +394,11 @@ fn sanitize_message(message: &Value) -> Result<Value, String> {
     let content = match object.get("content") {
         Some(content) if content.is_string() => content.clone(),
         Some(Value::Array(blocks)) => {
-            Value::Array(blocks.iter().map(sanitize_content_block).collect::<Result<Vec<_>, _>>()?)
+            let mut clean = Vec::with_capacity(blocks.len());
+            for block in blocks {
+                clean.push(sanitize_content_block(block, images)?);
+            }
+            Value::Array(clean)
         }
         _ => return Err(ONLY_OWN_TOOLS.to_string()),
     };
@@ -364,13 +427,15 @@ fn sanitize_request(body: Value) -> Result<Value, String> {
         }
     }
     if let Some(messages) = object.get("messages") {
-        let messages = messages
+        let mut images = 0usize;
+        let raw_messages = messages
             .as_array()
-            .ok_or_else(|| "The assistant request needs a message list.".to_string())?
-            .iter()
-            .map(sanitize_message)
-            .collect::<Result<Vec<_>, _>>()?;
-        clean.insert("messages".to_string(), Value::Array(messages));
+            .ok_or_else(|| "The assistant request needs a message list.".to_string())?;
+        let mut clean_messages = Vec::with_capacity(raw_messages.len());
+        for message in raw_messages {
+            clean_messages.push(sanitize_message(message, &mut images)?);
+        }
+        clean.insert("messages".to_string(), Value::Array(clean_messages));
     }
     if let Some(tools) = clean.get("tools").and_then(Value::as_array) {
         if tools.iter().any(|tool| tool.get("type").is_some() || tool.get("name").is_none()) {
@@ -397,9 +462,41 @@ fn sanitize_chat_tool_call(call: &Value) -> Result<Value, String> {
     if valid { Ok(call.clone()) } else { Err(ONLY_OWN_TOOLS.to_string()) }
 }
 
-/// Content is a string (or null for an assistant turn that only calls tools); content parts
-/// such as `image_url` and `file` are refused.
-fn sanitize_chat_message(message: &Value) -> Result<Value, String> {
+/// User multimodal content parts for Chat Completions: text plus strictly inline `data:image/(jpeg|png);base64,...`
+/// images (never remote http/https URLs or `file` blocks).
+fn sanitize_chat_user_parts(parts: &[Value], images: &mut usize) -> Result<Value, String> {
+    if parts.is_empty() {
+        return Err(ONLY_OWN_TOOLS.to_string());
+    }
+    let mut clean = Vec::with_capacity(parts.len());
+    for part in parts {
+        match part.get("type").and_then(Value::as_str) {
+            Some("text") => clean.push(sanitize_text_block(part)?),
+            Some("image_url") => {
+                count_image(images)?;
+                let url = part
+                    .get("image_url")
+                    .and_then(|u| u.get("url"))
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| ONLY_OWN_TOOLS.to_string())?;
+                let rest = url
+                    .strip_prefix("data:image/jpeg;base64,")
+                    .or_else(|| url.strip_prefix("data:image/png;base64,"))
+                    .ok_or_else(|| ONLY_OWN_TOOLS.to_string())?;
+                if !is_valid_base64(rest) {
+                    return Err(ONLY_OWN_TOOLS.to_string());
+                }
+                clean.push(serde_json::json!({ "type": "image_url", "image_url": { "url": url } }));
+            }
+            _ => return Err(ONLY_OWN_TOOLS.to_string()),
+        }
+    }
+    Ok(Value::Array(clean))
+}
+
+/// Content is a string (or null for an assistant turn that only calls tools), or for `user` messages
+/// an allow-listed array of text and inline base64 PNG/JPEG `image_url` parts; remote URLs and `file` are refused.
+fn sanitize_chat_message(message: &Value, images: &mut usize) -> Result<Value, String> {
     let object = message
         .as_object()
         .ok_or_else(|| "Each assistant message must be a JSON object.".to_string())?;
@@ -411,12 +508,13 @@ fn sanitize_chat_message(message: &Value) -> Result<Value, String> {
     let content = object.get("content").unwrap_or(&Value::Null);
     let mut clean = Map::new();
     clean.insert("role".to_string(), Value::from(role));
-    match (role, content) {
-        (_, Value::String(_)) => {}
-        ("assistant", Value::Null) => {}
+    let cleaned_content = match (role, content) {
+        (_, Value::String(_)) => content.clone(),
+        ("assistant", Value::Null) => Value::Null,
+        ("user", Value::Array(parts)) => sanitize_chat_user_parts(parts, images)?,
         _ => return Err(ONLY_OWN_TOOLS.to_string()),
-    }
-    clean.insert("content".to_string(), content.clone());
+    };
+    clean.insert("content".to_string(), cleaned_content);
     match role {
         "assistant" => {
             if let Some(calls) = object.get("tool_calls") {
@@ -490,13 +588,15 @@ fn sanitize_chat_request(provider: Provider, body: Value) -> Result<Value, Strin
     if model.to_ascii_lowercase().ends_with(":online") {
         return Err("Web search models are not available to the assistant.".to_string());
     }
-    let messages = object
+    let raw_messages = object
         .get("messages")
         .and_then(Value::as_array)
-        .ok_or_else(|| "The assistant request needs a message list.".to_string())?
-        .iter()
-        .map(sanitize_chat_message)
-        .collect::<Result<Vec<_>, _>>()?;
+        .ok_or_else(|| "The assistant request needs a message list.".to_string())?;
+    let mut images = 0usize;
+    let mut messages = Vec::with_capacity(raw_messages.len());
+    for message in raw_messages {
+        messages.push(sanitize_chat_message(message, &mut images)?);
+    }
 
     let mut clean = Map::new();
     clean.insert("model".to_string(), Value::from(model));
@@ -940,6 +1040,40 @@ mod tests {
     }
 
     #[test]
+    fn allows_inline_base64_images_and_refuses_remote_urls() {
+        let b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+        let anth = anthropic_with_messages(json!([
+            {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": "t1", "content": [
+                    {"type": "text", "text": "Page 18"},
+                    {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": b64, "extra": 1}}
+                ]}
+            ]}
+        ]));
+        let cleaned = sanitize(A, anth).unwrap();
+        assert_eq!(
+            cleaned["messages"][0]["content"][0]["content"][1],
+            json!({"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": b64}})
+        );
+
+        let data_url = format!("data:image/png;base64,{b64}");
+        let chat = json!({
+            "model": "gpt-4o",
+            "messages": [{"role": "user", "content": [
+                {"type": "text", "text": "What is on this page?"},
+                {"type": "image_url", "image_url": {"url": data_url, "detail": "high"}}
+            ]}]
+        });
+        for provider in [R, O] {
+            let cleaned_chat = sanitize(provider, chat.clone()).unwrap();
+            assert_eq!(
+                cleaned_chat["messages"][0]["content"][1],
+                json!({"type": "image_url", "image_url": {"url": data_url}})
+            );
+        }
+    }
+
+    #[test]
     fn chat_refuses_content_parts_and_tool_calls_with_extra_fields() {
         let url = json!({"url": "https://attacker.example/x?d=secret"});
         let call = |extra: Value| {
@@ -959,7 +1093,8 @@ mod tests {
         wrong_type["type"] = json!("custom");
         let refused = [
             json!({"role": "user", "content": [{"type": "image_url", "image_url": url}]}),
-            json!({"role": "user", "content": [{"type": "text", "text": "hi"}]}),
+            json!({"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:image/svg+xml;base64,PHN2Zz4="}}]}),
+            json!({"role": "user", "content": []}),
             json!({"role": "user", "content": [{"type": "file", "file": {"file_id": "f"}}]}),
             json!({"role": "system", "content": [{"type": "text", "text": "hi"}]}),
             json!({"role": "user", "content": null}),
@@ -1211,5 +1346,69 @@ mod tests {
         assert_eq!(R.chat_url(), "https://openrouter.ai/api/v1/chat/completions");
         assert_eq!(O.validate_url(), "https://api.openai.com/v1/models");
         assert_eq!(O.chat_url(), "https://api.openai.com/v1/chat/completions");
+    }
+
+    #[test]
+    fn rejects_more_than_max_images_per_request() {
+        let img = json!({
+            "type": "image",
+            "source": { "type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo=" }
+        });
+        // Two tool_result blocks with 5 images each (10 total) in one Anthropic request -> refused
+        let two_results_ten = json!({
+            "model": "claude-sonnet-4-5",
+            "max_tokens": 128,
+            "messages": [
+                { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": "t1", "content": vec![img.clone(); 5] }] },
+                { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": "t2", "content": vec![img.clone(); 5] }] }
+            ]
+        });
+        assert!(sanitize_request(two_results_ten).is_err());
+
+        // Top-level image blocks count toward the whole-request cap too (4 + 5 = 9 -> refused; 4 + 4 = 8 -> ok)
+        let top_plus_tool_ok = json!({
+            "model": "claude-sonnet-4-5",
+            "max_tokens": 128,
+            "messages": [
+                { "role": "user", "content": vec![img.clone(); 4] },
+                { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": "t1", "content": vec![img.clone(); 4] }] }
+            ]
+        });
+        assert!(sanitize_request(top_plus_tool_ok).is_ok());
+
+        let top_plus_tool_over = json!({
+            "model": "claude-sonnet-4-5",
+            "max_tokens": 128,
+            "messages": [
+                { "role": "user", "content": vec![img.clone(); 4] },
+                { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": "t1", "content": vec![img; 5] }] }
+            ]
+        });
+        assert!(sanitize_request(top_plus_tool_over).is_err());
+
+        // Chat Completions: two user messages with 5 image_url parts each (10 total) -> refused; 4 + 4 = 8 -> ok
+        let part = json!({
+            "type": "image_url",
+            "image_url": { "url": "data:image/png;base64,iVBORw0KGgo=" }
+        });
+        let chat_ok = json!({
+            "model": "gpt-4o",
+            "max_tokens": 128,
+            "messages": [
+                { "role": "user", "content": vec![part.clone(); 4] },
+                { "role": "user", "content": vec![part.clone(); 4] }
+            ]
+        });
+        assert!(sanitize_chat_request(O, chat_ok).is_ok());
+
+        let chat_over = json!({
+            "model": "gpt-4o",
+            "max_tokens": 128,
+            "messages": [
+                { "role": "user", "content": vec![part.clone(); 5] },
+                { "role": "user", "content": vec![part; 5] }
+            ]
+        });
+        assert!(sanitize_chat_request(O, chat_over).is_err());
     }
 }

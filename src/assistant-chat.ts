@@ -6,8 +6,10 @@ import type { ContentBlock, Message, ModelResponse, Tool } from './assistant';
  */
 
 type ChatToolCall = { id: string; type: 'function'; function: { name: string; arguments: string } };
+type ChatUserPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } };
 export type ChatMessage =
-  | { role: 'system' | 'user'; content: string }
+  | { role: 'system'; content: string }
+  | { role: 'user'; content: string | ChatUserPart[] }
   | { role: 'assistant'; content: string | null; tool_calls?: ChatToolCall[] }
   | { role: 'tool'; tool_call_id: string; content: string };
 export type ChatBody = {
@@ -31,9 +33,27 @@ export function toChatCompletions(request: { model: string; system: string; mess
       const calls: ChatToolCall[] = blocks.flatMap(block => block.type === 'tool_use' ? [{ id: block.id, type: 'function' as const, function: { name: block.name, arguments: JSON.stringify(block.input ?? {}) } }] : []);
       messages.push({ role: 'assistant', content: text || null, ...(calls.length ? { tool_calls: calls } : {}) });
     } else {
-      // Tool results must directly follow the assistant's calls, before any user text.
-      for (const block of blocks) if (block.type === 'tool_result') messages.push({ role: 'tool', tool_call_id: block.tool_use_id, content: block.is_error ? `Error: ${block.content}` : block.content });
-      if (text) messages.push({ role: 'user', content: text });
+      // Tool results must directly follow the assistant's calls, before any user text or inline images.
+      const pendingImages: ChatUserPart[] = [];
+      for (const block of blocks) {
+        if (block.type !== 'tool_result') continue;
+        if (typeof block.content === 'string') {
+          messages.push({ role: 'tool', tool_call_id: block.tool_use_id, content: block.is_error ? `Error: ${block.content}` : block.content });
+        } else {
+          const toolText = block.content.flatMap(p => p.type === 'text' ? [p.text] : []).join('\n') || 'Image attached.';
+          messages.push({ role: 'tool', tool_call_id: block.tool_use_id, content: block.is_error ? `Error: ${toolText}` : toolText });
+          for (const part of block.content) {
+            if (part.type === 'image') {
+              pendingImages.push({ type: 'image_url', image_url: { url: `data:${part.source.media_type};base64,${part.source.data}` } });
+            }
+          }
+        }
+      }
+      if (pendingImages.length) {
+        messages.push({ role: 'user', content: [...(text ? [{ type: 'text' as const, text }] : [{ type: 'text' as const, text: 'Attached visual snapshot(s) from the tool result above.' }]), ...pendingImages] });
+      } else if (text) {
+        messages.push({ role: 'user', content: text });
+      }
     }
   }
   const body: ChatBody = { model: request.model, messages, max_tokens: request.max_tokens };

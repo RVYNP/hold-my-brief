@@ -1,9 +1,10 @@
-import type { Format, Locator, Position, ReaderAdapter, ReaderContext, ReaderOptions, ReaderSource } from '../types';
+import type { Format, Locator, Position, ReaderAdapter, ReaderContext, ReaderOptions, ReaderSource, VisualSnapshot } from '../types';
 import { PREVIEW_CLASS } from '../zoom-gesture';
 import { restoreView, type Anchor } from '../zoom-anchor';
 import { clampZoom, DEFAULT_LIMITS, type ZoomLimits } from '../zoom';
 import { documentThemeVar, sanitizeSvg } from '../svg-sanitize';
 import { canvasPng, planArea, type AreaCapture, type Box } from '../area';
+import { drawCoordinateGrid } from '../doc-index';
 
 /** The longest an image may be drawn along either side, in CSS px, short of the browsers' ~33 M px layout ceiling. */
 const MAX_EXTENT = 24_000;
@@ -144,6 +145,29 @@ export class ImageAdapter implements ReaderAdapter {
     context.translate(bounds.width / 2, bounds.height / 2); context.rotate((((this.options.rotation % 360) + 360) % 360) * Math.PI / 180);
     context.drawImage(this.image, -this.image.naturalWidth / 2, -this.image.naturalHeight / 2, this.image.naturalWidth, this.image.naturalHeight);
     return { png: await canvasPng(out), width: plan.width, height: plan.height, box: plan.box };
+  }
+
+  /** Tier 2: renders the currently open image (in its displayed rotation) as an inline JPEG snapshot. */
+  async renderVisual(options: { maxEdge?: number; grid?: boolean } = {}): Promise<VisualSnapshot> {
+    if (this.destroyed || !this.image.naturalWidth) throw new Error('The image is no longer shown.');
+    const bounds = this.bounds();
+    const maxEdge = Math.min(1600, Math.max(480, options.maxEdge ?? 1280));
+    const scale = Math.min(1, maxEdge / Math.max(1, bounds.width, bounds.height));
+    const out = document.createElement('canvas');
+    out.width = Math.max(1, Math.round(bounds.width * scale));
+    out.height = Math.max(1, Math.round(bounds.height * scale));
+    const ctx = out.getContext('2d');
+    if (!ctx) throw new Error('Could not render image snapshot.');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.save();
+    ctx.translate(out.width / 2, out.height / 2);
+    ctx.rotate((((this.options.rotation % 360) + 360) % 360) * Math.PI / 180);
+    ctx.drawImage(this.image, -(this.image.naturalWidth * scale) / 2, -(this.image.naturalHeight * scale) / 2, this.image.naturalWidth * scale, this.image.naturalHeight * scale);
+    ctx.restore();
+    if (options.grid) drawCoordinateGrid(ctx, out.width, out.height);
+    const dataUrl = out.toDataURL('image/jpeg', 0.85);
+    const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
+    return { label: `Image · ${this.image.naturalWidth} × ${this.image.naturalHeight}`, mediaType: 'image/jpeg', base64, width: out.width, height: out.height };
   }
   destroy() {
     this.destroyed = true; this.observer?.disconnect();
