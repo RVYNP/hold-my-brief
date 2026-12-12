@@ -1,6 +1,6 @@
 # Agent icons: the Marker Kit recipe contract
 
-Each kind of agent (`omp`, `claude`, `codex`, `cursor`, `other`, `unknown`) has a **procedural Canvas 2D marker** defined as a typed JSON *recipe* (`v: 1`). Built-in recipes live in `src/marker-kit/defaults.ts`, and users can customize per-agent colour, symbol, global visual effects, or import custom Marker Kit JSON recipes in **Settings → Agent control → Icons**.
+Each kind of agent (`omp`, `claude`, `codex`, `cursor`, `gemini`, `copilot`, `amp`, `aider`, `opencode`, `cline`, `windsurf`, `droid`, `goose`, `other`, `unknown`) has a **procedural Canvas 2D marker** defined as a typed JSON *recipe* (`v: 1`). Built-in recipes live in `src/marker-kit/defaults.ts`, and users can customize per-agent colour, symbol, global visual effects, or import custom Marker Kit JSON recipes in **Settings → Agent control → Icons**.
 
 Icons are rendered at **18, 20, 30 and 34 px** on the device pixel grid (Retina `dpr: 2` → `0.5 css px` cells) using the app's own dither maps (`src/procedural-cover.ts`: blue noise, Bayer 4, Bayer 8) and OKLCH palette derivation.
 
@@ -54,8 +54,17 @@ Default marks are derived in OKLCH to maintain `≥ 3:1` against the worst light
 | --- | --- | --- | --- |
 | `omp` | `π` | `#17876f` teal | `#62d3b6` |
 | `claude` (Claude Code) | `¶` | `#4e62cc` periwinkle | `#a3b0ff` |
-| `codex` | `§` | `#b55f00` amber (warm recipe override; base preset `#a96600`) | `#e39842` |
+| `codex` | `§` | `#b55f00` amber | `#e39842` |
 | `cursor` | `†` | `#568131` moss | `#8dbb6a` |
+| `gemini` (Gemini CLI) | `//` | `#a552b7` orchid | `#d489e5` |
+| `copilot` (Copilot) | `‸` | `#806ca6` lavender | `#b39edc` |
+| `amp` (Amp) | `&` | `#cb4a2a` vermilion | `#fa8467` |
+| `aider` (Aider) | `±` | `#867700` olive | `#bcac49` |
+| `opencode` (OpenCode) | `[` | `#7f7654` khaki | `#b4ab87` |
+| `cline` (Cline) | `✓` | `#9d648a` mauve | `#d195bc` |
+| `windsurf` (Windsurf) | `≈` | `#0080a9` cerulean | `#50b8e5` |
+| `droid` (Droid) | `#` | `#a8635e` terracotta | `#de948e` |
+| `goose` (Goose) | `ſ` | `#8460d2` violet | `#b396ff` |
 | `other` | first letter of agent name | `#c2456b` rose | `#f77f9e` |
 | `unknown` | `∴` | `#6a6c74` slate | `#a8aab3` |
 

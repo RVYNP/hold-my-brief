@@ -12,7 +12,7 @@ Hold My Brief exposes a fast, local per-user control bridge so coding and resear
 ## Security & privacy
 
 - **Local only:** On macOS/Linux, Hold My Brief listens on an owner-only (`0600`) Unix domain socket in its app data folder. On Windows, it binds a loopback-only (`127.0.0.1`) raw NDJSON listener guarded by a per-session 256-bit random token. Browsers and remote hosts cannot reach it.
-- **Agent icons:** each kind of agent (`omp`, `claude`, `codex`, `cursor`, `other`) has a colour, symbol, and procedural Marker Kit icon in the reader (bundled by default, or customized with a `v: 1` JSON recipe in **Settings → Agent control → Icons**). The file contract is [agent-icons.md](agent-icons.md).
+- **Agent icons:** each kind of agent (`omp`, `claude`, `codex`, `cursor`, `gemini`, `copilot`, `amp`, `aider`, `opencode`, `cline`, `windsurf`, `droid`, `goose`, `other`, `unknown`) has a colour, symbol, and procedural Marker Kit icon in the reader (bundled by default, or customized with a `v: 1` JSON recipe in **Settings → Agent control → Icons**). The file contract is [agent-icons.md](agent-icons.md).
 - **Controllable in Settings:** Open **Settings → Agent control** (desktop app) to turn local CLI/agent control off or on at any time. Turning it off immediately closes the socket and removes `control.json`.
 - **Safe visuals:** All inline SVGs and `.svg` files pass through a strict allow-list sanitizer (`<script>`, `<foreignObject>`, event handlers, and external URLs are stripped).
 
@@ -174,16 +174,25 @@ processes (`/proc` on Linux, `libproc` and `sysctl` on macOS, a Toolhelp snapsho
 
 | `kind` | `name` | Recognised by |
 | --- | --- | --- |
-| `omp` | `omp` | `omp`, or a `…/omp/versions/<version>` binary |
-| `claude` | `Claude Code` | `claude`, or a `…/claude/versions/<version>` binary, or `node` running `claude-code` |
-| `codex` | `Codex` | `codex`, or `node` running `codex` |
-| `cursor` | `Cursor` | the `Cursor` application (its helper processes are not the agent) |
+| `omp` | `omp` | `omp`, a `…/omp/versions/<version>` binary, or runtime running `omp` |
+| `claude` | `Claude Code` | `claude`, `claude-code`, a `…/claude/versions/<version>` binary, or runtime running `claude` / `claude-code` |
+| `codex` | `Codex` | `codex`, a `…/codex/versions/<version>` binary, or runtime running `codex` |
+| `cursor` | `Cursor` | the `Cursor` application or `cursor-agent` (helper processes are ignored) |
+| `gemini` | `Gemini CLI` | `gemini`, `gemini-cli`, a `…/gemini/versions/<version>` binary, or runtime running `gemini` / `gemini-cli` |
+| `copilot` | `Copilot` | `copilot`, `copilot-agent`, or runtime running `copilot` |
+| `amp` | `Amp` | `amp`, or runtime running `amp` |
+| `aider` | `Aider` | `aider`, or runtime (`python`/`python3`) running `aider` |
+| `opencode` | `OpenCode` | `opencode`, a `…/opencode/versions/<version>` binary, or runtime running `opencode` |
+| `cline` | `Cline` | `cline`, or runtime running `cline` |
+| `windsurf` | `Windsurf` | `windsurf`, or runtime running `windsurf` |
+| `droid` | `Droid` | `droid`, or runtime running `droid` |
+| `goose` | `Goose` | `goose`, a `…/goose/versions/<version>` binary, or runtime running `goose` |
 | `other` | the nearest ancestor that is not a shell, for example `tmux` | no known agent above `hmb` |
 | `unknown` | `unknown` | a client that sends no `client` (an older `hmb`) |
 
 The nearest known ancestor wins, and `pid` is its process id. `terminal` names the terminal app above it (Terminal, iTerm2, Ghostty, Tern, WezTerm,
-Windows Terminal) when there is one. `HMB_AGENT=<name>` overrides the detection for scripts and tests: a known name (`omp`, `claude`, `codex`, `cursor`)
-picks that kind, any other name is reported as `kind: "other"`. On Windows `hmb` sees program names but not arguments, so a script run by `node.exe` is
+Windows Terminal) when there is one. `HMB_AGENT=<name>` overrides the detection for scripts and tests: any known name or alias (`omp`, `claude`/`claude-code`, `codex`, `cursor`, `gemini`/`gemini-cli`, `copilot`/`github-copilot`, `amp`/`ampcode`, `aider`, `opencode`/`open-code`, `cline`, `windsurf`, `droid`/`factory`/`factory-droid`, `goose`)
+picks that kind, and any other name is reported as `kind: "other"`. On Windows `hmb` sees program names but not arguments, so a script run by `node.exe` is
 reported as `node`. `hmb mcp` works it out once at startup; its parent is the agent.
 
 This is for display, not security: the socket is already owner-only, so the app believes what it is told.

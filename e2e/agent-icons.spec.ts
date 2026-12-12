@@ -19,8 +19,23 @@ async function open(page: Page) {
 test('every known kind starts with its built-in procedural Marker Kit recipe, live canvas preview, and disabled Reset', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' });
   const sheet = await open(page);
-  await expect(sheet.locator('.agent-icon-row')).toHaveCount(5);
-  await expect(sheet.locator('.agent-icon-row .settings-name')).toHaveText(['ompBuilt in', 'Claude CodeBuilt in', 'CodexBuilt in', 'CursorBuilt in', 'Other agentsBuilt in']);
+  await expect(sheet.locator('.agent-icon-row')).toHaveCount(14);
+  await expect(sheet.locator('.agent-icon-row .settings-name')).toHaveText([
+    'ompBuilt in',
+    'Claude CodeBuilt in',
+    'CodexBuilt in',
+    'CursorBuilt in',
+    'Gemini CLIBuilt in',
+    'CopilotBuilt in',
+    'AmpBuilt in',
+    'AiderBuilt in',
+    'OpenCodeBuilt in',
+    'ClineBuilt in',
+    'WindsurfBuilt in',
+    'DroidBuilt in',
+    'GooseBuilt in',
+    'Other agentsBuilt in',
+  ]);
   const omp = preview(sheet, 'omp');
   await expect(omp).toHaveAttribute('data-art', 'procedural');
   await expect(omp).toHaveAttribute('data-state', 'listening');
@@ -95,6 +110,6 @@ test('recipes assigned earlier load at start, and an extra agent kind gets its o
   await page.evaluate(() => window.__mockEmit('control-agents', [{ kind: 'unknown', name: 'Night Shift', firstSeen: 1, lastRequest: 2, listening: false }]));
   const sheet = await openSettings(page);
   await expect(preview(sheet, 'Cursor')).toHaveAttribute('data-custom', 'true');
-  await expect(sheet.locator('.agent-icon-row')).toHaveCount(6);
+  await expect(sheet.locator('.agent-icon-row')).toHaveCount(15);
   await expect(preview(sheet, 'Night Shift')).toHaveAttribute('data-art', 'procedural');
 });
