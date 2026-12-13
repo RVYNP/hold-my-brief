@@ -101,10 +101,11 @@ where you stopped. PDF, EPUB, Markdown, text and images. Your files never leave 
     </td>
     <td valign="top">
       <h3>Visual sidecar for coding agents</h3>
-      Enable <b>Agent control</b> in Settings to let local agents drive Hold My Brief via the
-      <code>hmb</code> CLI or <code>hmb mcp</code>: push live Markdown/SVG/chart briefs, jump to exact
-      DOM or OCR text matches (<code>--match</code> / <code>--match-all</code>) with smart-margin
-      comments, and switch open tabs without reloading. Each of 15 recognised agents gets a procedural
+      <b>Agent control</b> (on by default; turn it off in <b>Settings → Agent control</b>) lets local
+      agents drive Hold My Brief via the <code>hmb</code> CLI or <code>hmb mcp</code>: push live
+      Markdown/SVG/chart briefs, jump to exact DOM or OCR text matches (<code>--match</code> /
+      <code>--match-all</code>) with smart-margin comments, and switch open tabs without reloading.
+      Each of 13 named agents (plus <code>other</code> and <code>unknown</code>) gets a procedural
       <b>Marker Kit</b> icon and colour.
     </td>
   </tr>
@@ -169,9 +170,9 @@ its original format.
 - **AI is off unless you turn it on.** Your own key, kept in the keychain. Only your question and the
   text or page snapshots needed to answer it (capped at 8 inline images per request, with remote URLs
   refused) go to the provider you chose.
-- **Agent control is strictly local.** The `hmb` bridge uses an owner-only (`0600`) Unix socket on
-  macOS/Linux or a token-guarded `127.0.0.1` loopback listener on Windows, and shuts down immediately
-  when toggled off in Settings.
+- **Agent control is strictly local (on by default).** The `hmb` bridge uses an owner-only (`0600`)
+  Unix socket on macOS or a token-guarded `127.0.0.1` loopback listener on Windows. Turning it off in
+  **Settings → Agent control** closes the socket at once and removes `control.json`.
 - **Documents are never changed.** Reading positions and the library live in a small local data
   folder. Removing something from the library never deletes the file.
 - **Nothing runs behind your back.** Scripts inside documents are blocked, books open in a sandbox,
