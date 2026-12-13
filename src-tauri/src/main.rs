@@ -5,6 +5,7 @@ mod assistant;
 mod control;
 mod doc_index;
 mod ocr;
+mod onboarding;
 mod state;
 mod windows;
 mod catalog;
@@ -44,10 +45,12 @@ struct OpenedFile {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct StateView {
     recents: Vec<Recent>,
     window: WindowState,
     tabs: TabSession,
+    onboarding_completed: bool,
     warning: Option<String>,
 }
 
@@ -319,8 +322,16 @@ fn get_state(state: State<'_, Shared>) -> Result<StateView, String> {
         recents: store.saved.recents.clone(),
         window: store.saved.window.clone(),
         tabs: store.saved.tabs.clone(),
+        onboarding_completed: store.saved.onboarding_completed,
         warning: store.warning.clone(),
     })
+}
+
+#[tauri::command]
+fn set_onboarding_completed(completed: bool, state: State<'_, Shared>) -> Result<(), String> {
+    let mut store = state.lock().map_err(|_| "Reading state is unavailable")?;
+    store.saved.onboarding_completed = completed;
+    store.persist()
 }
 
 #[tauri::command]
@@ -691,6 +702,10 @@ fn main() {
             open_file,
             file_stamp,
             get_state,
+            set_onboarding_completed,
+            onboarding::onboarding_agent_status,
+            onboarding::onboarding_install_cli,
+            onboarding::onboarding_install_skill,
             save_tabs,
             get_library,
             reading_progress,

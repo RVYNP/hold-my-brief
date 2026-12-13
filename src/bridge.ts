@@ -5,14 +5,16 @@ import { getBrowserFile, getBrowserLibrary, mutateBrowserLibrary } from './libra
 import type { Library, LibraryChange, LibraryDocument } from './catalog-types';
 import { applyLibraryChange, localDocument, requireCollection } from './library-model';
 import { emptySession, readSession, type TabSession } from './tabs';
+import { browserAgentStatus, readOnboardingDone, writeOnboardingDone, type AgentSetupStatus } from './onboarding-state';
 export type { Library, LibraryChange, LibraryDocument, Collection } from './catalog-types';
+export type { AgentSetupStatus } from './onboarding-state';
 export const desktop = isTauri();
 export type WindowState = { width: number; height: number; pinned: boolean; locked: boolean };
 export type Recent = { path: string; name: string; format: Format; lastOpened: number | string };
 export type Saved = { locator: Locator; options: ReaderOptions; progress?: Progress };
 export type Opened = { id: string; path: string; name: string; format: Format; bytes: Uint8Array; previousState?: Saved; warning?: string };
 export type OpenedMeta = Omit<Opened, 'bytes'>;
-export type State = { recents: Recent[]; window: WindowState; tabs: TabSession; warning?: string };
+export type State = { recents: Recent[]; window: WindowState; tabs: TabSession; onboardingCompleted?: boolean; warning?: string };
 export const imageFormats: Record<string, true> = { png: true, jpg: true, jpeg: true, webp: true, gif: true, avif: true, bmp: true, svg: true };
 
 // Failed renders can be garbage-collected together with their pending file.
@@ -30,7 +32,23 @@ function browserTabs(): TabSession {
   try { return readSession(JSON.parse(localStorage.getItem(browserTabsKey) ?? 'null')); } catch { return emptySession(); }
 }
 export async function state(): Promise<State> {
-  return desktop ? native<State>('get_state').then(saved => ({ ...saved, tabs: readSession(saved.tabs) })) : { recents: [], window: { width: 420, height: 620, pinned: false, locked: false }, tabs: browserTabs() };
+  return desktop ? native<State>('get_state').then(saved => ({ ...saved, tabs: readSession(saved.tabs) })) : { recents: [], window: { width: 420, height: 620, pinned: false, locked: false }, tabs: browserTabs(), onboardingCompleted: readOnboardingDone() };
+}
+export async function setOnboardingCompleted(completed: boolean): Promise<void> {
+  writeOnboardingDone(completed);
+  if (desktop) await native('set_onboarding_completed', { completed }).catch(() => undefined);
+}
+export async function getAgentSetupStatus(): Promise<AgentSetupStatus> {
+  if (!desktop) return browserAgentStatus;
+  return (await native<AgentSetupStatus | null>('onboarding_agent_status').catch(() => null)) ?? browserAgentStatus;
+}
+export async function installHmbCli(): Promise<AgentSetupStatus> {
+  if (!desktop) throw Error('CLI installation is available in the desktop app.');
+  return native<AgentSetupStatus>('onboarding_install_cli');
+}
+export async function installAgentSkill(agent: string): Promise<AgentSetupStatus> {
+  if (!desktop) throw Error('Skill installation is available in the desktop app.');
+  return native<AgentSetupStatus>('onboarding_install_skill', { agent });
 }
 /** Remembers which documents are open as tabs, in order, and which one is showing. */
 export async function saveTabs(session: TabSession): Promise<void> {

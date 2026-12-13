@@ -1,0 +1,135 @@
+/* Onboarding: a quiet left-aligned page of type matching #empty and Settings.
+   Zero boxed SaaS cards — whitespace, 1 px hairlines, 82 px mono labels, bare word choices,
+   and the real Bayer-dithered ground behind the page. Scales cleanly down to 420 × 620. */
+
+/* Welcome (#empty) quiet list + secondary open button */
+.welcome-list { align-self: stretch; margin: 22px 0 24px; border-top: 1px solid var(--hairline); }
+.welcome-row { display: flex; gap: 14px; align-items: baseline; padding: 9px 0; border-bottom: 1px solid var(--hairline); }
+.welcome-key { flex: none; width: 82px; font: 11px/1.35 var(--font-mono); letter-spacing: .3px; color: var(--muted); }
+.welcome-val { flex: 1; min-width: 0; font-size: 12.5px; line-height: 1.48; color: var(--fg); }
+.welcome-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 2px; }
+.welcome-actions #empty-open { margin-top: 0; }
+.welcome-secondary { padding: 8px 10px; color: var(--muted); font-size: 12.5px; }
+.welcome-secondary:hover { color: var(--fg); }
+
+/* Entry B: quiet non-blocking setup notice strip directly under the toolbar (matches #notice). */
+#setup-notice { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 4px 8px 4px 14px; background: var(--accent-soft); color: var(--accent-ink); font-size: 12px; border-bottom: 1px solid var(--accent-border); flex-shrink: 0; }
+#setup-notice[hidden] { display: none; }
+#setup-notice span { flex: 1; min-width: 0; }
+#setup-notice button { padding: 3px 8px; border: 0; color: inherit; font-size: 11.5px; font-weight: 600; }
+#setup-notice #setup-notice-open { color: var(--fg); }
+#setup-notice button:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+#setup-notice-dismiss { font-size: 15px !important; font-weight: 400 !important; line-height: 1; }
+
+/* The 3-step onboarding surface inside #workspace. */
+#onboarding { position: absolute; inset: 0; z-index: 6; overflow: auto; background: transparent; }
+#onboarding[hidden] { display: none; }
+#workspace.is-onboarding > :not(#onboarding):not(.home-ground) { visibility: hidden; pointer-events: none; }
+.onboarding-inner { max-width: 600px; min-height: 100%; margin: 0 auto; padding: 24px 32px 24px; display: flex; flex-direction: column; justify-content: space-between; gap: 20px; }
+.onboarding-top { display: flex; flex-direction: column; gap: 16px; }
+
+/* Inline step tabs: bare words with 2 px --accent underline on active step (matches Appearance tabs). */
+.onboarding-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.onboarding-tabs { display: flex; align-items: center; gap: 18px; }
+.onboarding-tab { position: relative; display: inline-flex; align-items: center; gap: 4px; padding: 4px 0 6px; border: 0; border-radius: 0; background: transparent; color: var(--muted); font-size: 12.5px; font-weight: 400; }
+.onboarding-tab:hover { background: transparent; color: var(--fg); }
+.onboarding-tab[aria-current=step] { color: var(--fg); font-weight: 600; }
+.onboarding-tab[aria-current=step]::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: 1px; background: var(--accent); }
+.onboarding-tab-check { font-size: 11px; color: var(--muted); }
+.onboarding-bar-right { display: flex; align-items: center; gap: 12px; }
+.onboarding-counter { font: 11px/1 var(--font-mono); color: var(--muted); }
+.onboarding-skip-top { padding: 4px 6px; font-size: 12px; color: var(--muted); }
+.onboarding-skip-top:hover { color: var(--fg); }
+
+.onboarding-head h2 { font: 400 28px/1.15 var(--font-read); letter-spacing: -.3px; margin: 0 0 6px; color: var(--fg); }
+.onboarding-head p { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+
+/* Hairline section divider & 82 px mono label column (exact Settings grammar). */
+.onboarding-section { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; border-top: 1px solid var(--hairline); }
+.onboarding-row { display: flex; align-items: center; gap: 14px; min-height: 28px; }
+.onboarding-row.is-top { align-items: flex-start; }
+.onboarding-label { flex: none; width: 82px; font: 11px/1.4 var(--font-mono); letter-spacing: .2px; color: var(--muted); text-transform: uppercase; }
+.onboarding-control { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.onboarding-control-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+
+/* Step 1: tonal borderless add strip, unboxed folder rows, live Bayer-dithered covers. */
+.onboarding-add-strip { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 7px; background: var(--hover-subtle); }
+.onboarding-add-copy { display: flex; align-items: center; gap: 9px; min-width: 0; font-size: 12.5px; color: var(--fg); }
+.onboarding-add-copy svg { flex: none; color: var(--accent); }
+.onboarding-choose { flex: none; padding: 5px 10px; border: 1px solid var(--border); border-radius: 5px; background: var(--card); color: var(--fg); font-size: 12px; font-weight: 500; }
+.onboarding-choose:hover { background: var(--hover); }
+
+.onboarding-folders { display: flex; flex-direction: column; }
+.onboarding-folder-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 2px; }
+.onboarding-folder-row + .onboarding-folder-row { border-top: 1px solid var(--hairline); }
+.onboarding-folder-main { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex: 1; }
+.onboarding-folder-name { font-size: 13px; font-weight: 600; color: var(--fg); white-space: nowrap; }
+.onboarding-folder-path { font: 11px/1.3 var(--font-mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.onboarding-folder-meta { flex: none; font: 11px/1.3 var(--font-mono); color: var(--muted); white-space: nowrap; }
+.onboarding-empty-note { margin: 0; font-size: 12px; color: var(--muted); }
+
+.onboarding-preview-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.onboarding-preview-head span:first-child { font: 10.5px/1.3 var(--font-mono); letter-spacing: .4px; color: var(--muted); }
+.onboarding-preview-head span:last-child { font-size: 11px; color: var(--muted); }
+.onboarding-covers { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.onboarding-cover-slot { height: 96px; border-radius: 5px; overflow: hidden; }
+.onboarding-cover-slot .library-tile-media { width: 100%; height: 100%; aspect-ratio: auto; border-radius: 5px; }
+
+/* Step 2: Local CLI & Agents */
+.onboarding-socket-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.onboarding-socket-title { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--fg); }
+.onboarding-socket-right { display: flex; align-items: center; gap: 10px; }
+.onboarding-status-ok { font: 11px/1.3 var(--font-mono); color: var(--code-string); }
+.onboarding-status-muted { font: 11px/1.3 var(--font-mono); color: var(--muted); }
+.onboarding-inline-btn { padding: 4px 9px; border-radius: 5px; background: var(--hover-subtle); color: var(--accent-ink); font-size: 11.5px; font-weight: 500; }
+.onboarding-inline-btn:hover { background: var(--hover); }
+.onboarding-inline-btn.is-ok { background: transparent; color: var(--code-string); cursor: default; }
+
+.onboarding-agents { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 2px; }
+.onboarding-agent-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 5px 0; }
+.onboarding-agent-info { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+.onboarding-agent-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--agent-color, var(--accent)); }
+.onboarding-agent-name { font-size: 12.5px; font-weight: 500; color: var(--fg); white-space: nowrap; }
+.onboarding-agent-detail { font: 11px/1.3 var(--font-mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.onboarding-tip-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-top: 2px; }
+.onboarding-tip-mono { font: 11px/1.4 var(--font-mono); color: var(--muted); }
+.onboarding-link-btn { padding: 4px 6px; font-size: 12px; font-weight: 500; color: var(--accent-ink); }
+.onboarding-link-btn:hover { background: var(--accent-soft); }
+
+/* Step 3: Look & Window posture (reuses Appearance tokens & discs) */
+.onboarding-hint { min-height: 16px; margin: 0 0 0 96px; font-size: 11px; line-height: 1.45; color: var(--muted); }
+.onboarding-hint .appearance-name { color: var(--fg); font-weight: 500; }
+.onboarding-hint[data-previewing] { color: var(--accent-ink); }
+.onboarding-hint[data-previewing] .appearance-name { color: inherit; }
+.onboarding-ready-line { margin: 0; font: 11px/1.5 var(--font-mono); color: var(--muted); }
+
+/* Shared subtext & footer bar */
+.onboarding-subtext { font-size: 11.5px; line-height: 1.4; color: var(--muted); }
+.onboarding-row-title { font-size: 12.5px; color: var(--fg); }
+.onboarding-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 14px; border-top: 1px solid var(--hairline); }
+.onboarding-foot-actions { display: flex; align-items: center; gap: 12px; }
+.onboarding-ghost { padding: 7px 9px; font-size: 12.5px; color: var(--muted); }
+.onboarding-ghost:hover { color: var(--fg); }
+.onboarding-primary { display: inline-flex; align-items: center; gap: 8px; padding: 8px 15px; border-radius: 6px; font-size: 12.5px; }
+
+/* Clear the slim icon rail on wide windows when the library drawer is closed. */
+@media (min-width: 720px) {
+  #reader-layout:not(.library-right):not(.library-open) #onboarding { padding-left: 44px; }
+  #reader-layout.library-right:not(.library-open) #onboarding { padding-right: 44px; }
+}
+
+/* Compact 420 × 620 pocket window adjustments — same single column, zero horizontal scroll. */
+@media (max-width: 560px) {
+  .onboarding-inner { padding: 18px 20px 18px; gap: 16px; }
+  .onboarding-tabs { gap: 14px; }
+  .onboarding-head h2 { font-size: 24px; }
+  .onboarding-row.is-stack-compact { flex-direction: column; align-items: stretch; gap: 6px; }
+  .onboarding-label { width: 70px; font-size: 10.5px; }
+  .onboarding-hint { margin-left: 0; }
+  .onboarding-covers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .onboarding-cover-slot:nth-child(n+4) { display: none; }
+  .onboarding-folder-path, .onboarding-agent-detail { display: none; }
+  .onboarding-add-strip { flex-direction: column; align-items: stretch; gap: 8px; }
+  .onboarding-choose { align-self: flex-start; }
+  .welcome-row { flex-direction: column; gap: 2px; }
+}
