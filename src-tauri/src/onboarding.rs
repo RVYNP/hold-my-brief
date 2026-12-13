@@ -123,11 +123,11 @@ fn display_home_path(home: &Path, path: &Path) -> String {
 
 pub fn inspect_agent_setup(
     home: &Path,
+    user_bin_dir: &Path,
     path_dirs: &[PathBuf],
     bundled_cli: Option<&Path>,
 ) -> AgentSetupStatus {
     let bin = cli_binary_name();
-    let user_bin_dir = default_user_bin_dir(home);
     let user_bin = user_bin_dir.join(bin);
     let path_cli = find_on_path(bin, path_dirs);
     let cli_on_path = path_cli.is_some();
@@ -183,7 +183,7 @@ pub fn inspect_agent_setup(
             detail: if cli_on_path {
                 "hmb on PATH".into()
             } else if cli_installed {
-                format!("Installed to {} — add it to PATH", display_home_path(home, &user_bin_dir))
+                format!("Installed to {} — add it to PATH", display_home_path(home, user_bin_dir))
             } else {
                 "Needs hmb on PATH".into()
             },
@@ -269,8 +269,9 @@ pub fn install_skill_for(home: &Path, agent_id: &str) -> Result<PathBuf, String>
 #[tauri::command]
 pub fn onboarding_agent_status() -> Result<AgentSetupStatus, String> {
     let home = home_dir().ok_or("Could not determine home directory.")?;
+    let bin_dir = default_user_bin_dir(&home);
     let bundled = bundled_cli_beside_exe();
-    Ok(inspect_agent_setup(&home, &path_entries(), bundled.as_deref()))
+    Ok(inspect_agent_setup(&home, &bin_dir, &path_entries(), bundled.as_deref()))
 }
 
 #[tauri::command]
@@ -280,15 +281,16 @@ pub fn onboarding_install_cli() -> Result<AgentSetupStatus, String> {
         .ok_or("The bundled hmb binary was not found. Build it with `cargo build --release --bin hmb`.")?;
     let bin_dir = default_user_bin_dir(&home);
     install_cli_into(&bin_dir, &bundled)?;
-    Ok(inspect_agent_setup(&home, &path_entries(), Some(&bundled)))
+    Ok(inspect_agent_setup(&home, &bin_dir, &path_entries(), Some(&bundled)))
 }
 
 #[tauri::command]
 pub fn onboarding_install_skill(agent: String) -> Result<AgentSetupStatus, String> {
     let home = home_dir().ok_or("Could not determine home directory.")?;
+    let bin_dir = default_user_bin_dir(&home);
     install_skill_for(&home, &agent)?;
     let bundled = bundled_cli_beside_exe();
-    Ok(inspect_agent_setup(&home, &path_entries(), bundled.as_deref()))
+    Ok(inspect_agent_setup(&home, &bin_dir, &path_entries(), bundled.as_deref()))
 }
 
 #[cfg(test)]
@@ -305,7 +307,7 @@ mod tests {
         fs::create_dir_all(home.join(".agents")).unwrap();
         fs::write(&bundled, b"#!/bin/sh\necho ok\n").unwrap();
 
-        let before = inspect_agent_setup(&home, &[], Some(&bundled));
+        let before = inspect_agent_setup(&home, &bin, &[], Some(&bundled));
         assert!(!before.cli_installed);
         assert!(before.can_install_cli);
         let claude = before.agents.iter().find(|a| a.id == "claude-code").unwrap();
@@ -317,14 +319,14 @@ mod tests {
         install_skill_for(&home, "codex-omp").unwrap();
 
         // Installed in user bin dir, but NOT on PATH: MCP JSON must use the absolute path and T3 is not "ready".
-        let off_path = inspect_agent_setup(&home, &[], Some(&bundled));
+        let off_path = inspect_agent_setup(&home, &bin, &[], Some(&bundled));
         assert!(off_path.cli_installed);
         assert!(!off_path.cli_on_path);
         assert!(off_path.mcp_json.contains(&installed_target.to_string_lossy().replace('\\', "\\\\")));
         assert_ne!(off_path.agents.iter().find(|a| a.id == "t3-code").unwrap().status, "ready");
 
         // On PATH: MCP JSON uses "hmb" and T3 is "ready".
-        let after = inspect_agent_setup(&home, &[bin.clone()], Some(&bundled));
+        let after = inspect_agent_setup(&home, &bin, &[bin.clone()], Some(&bundled));
         assert!(after.cli_installed);
         assert!(after.cli_on_path);
         assert!(after.mcp_json.contains("\"hmb\""));
