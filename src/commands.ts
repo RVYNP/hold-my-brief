@@ -91,6 +91,7 @@ export const COMMANDS: readonly Command[] = [
   { id: 'lock', label: 'Toggle size lock', group: 'Window', keywords: ['resize', 'resizable', 'fixed size'], shortcut: 'Ctrl Shift L', requiresDesktop: true },
   { id: 'compact', label: 'Compact window', group: 'Window', keywords: ['small', 'shrink'], requiresDesktop: true },
   { id: 'reading', label: 'Reading window', group: 'Window', keywords: ['large', 'grow'], requiresDesktop: true },
+  { id: 'setup', label: 'Setup guide…', group: 'Window', keywords: ['onboarding', 'welcome', 'folders', 'agents', 'hmb', 'cli', 'skills'] },
   { id: 'shortcuts', label: 'Keyboard shortcuts', group: 'Window', keywords: ['keys', 'help', 'reference', 'bindings', 'palette'] },
   { id: 'clear-recents', label: 'Clear recent files', group: 'Data', keywords: ['history', 'recents', 'remove'] },
   { id: 'clear-data', label: 'Delete saved reading data…', group: 'Data', keywords: ['reset', 'positions', 'progress', 'erase'] },

@@ -365,6 +365,10 @@ pub struct SavedState {
     pub path_ids: HashMap<String, String>,
     /// Whether the local per-user agent control socket (`hmb` CLI) is enabled. Defaults to true.
     pub control_enabled: bool,
+    /// The Marker Kit recipe JSON assigned to each agent kind: the name of its file in `agent-icons/` beside the state file (src/agent_icons.rs).
+    pub agent_icons: HashMap<String, String>,
+    /// Whether the first-run onboarding flow was completed or explicitly skipped.
+    pub onboarding_completed: bool,
     #[serde(skip_serializing)]
     pub library: Library,
 }
@@ -379,6 +383,8 @@ impl Default for SavedState {
             documents: HashMap::new(),
             path_ids: HashMap::new(),
             control_enabled: true,
+            agent_icons: HashMap::new(),
+            onboarding_completed: false,
             library: Library::default(),
         }
     }
@@ -402,6 +408,10 @@ impl<'de> Deserialize<'de> for SavedState {
             path_ids: HashMap<String, String>,
             #[serde(default = "default_true")]
             control_enabled: bool,
+            #[serde(default)]
+            agent_icons: HashMap<String, String>,
+            #[serde(default)]
+            onboarding_completed: bool,
             #[serde(default, deserialize_with = "present_library")]
             library: Option<Library>,
         }
@@ -423,6 +433,8 @@ impl<'de> Deserialize<'de> for SavedState {
             documents: input.documents,
             path_ids: input.path_ids,
             control_enabled: input.control_enabled,
+            agent_icons: input.agent_icons,
+            onboarding_completed: input.onboarding_completed,
             library,
         })
     }

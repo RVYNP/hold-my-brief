@@ -183,7 +183,7 @@ test('pushing a brief again updates its tab in place and keeps the reader\'s pla
 });
 
 /** The reader has heard from `control_status`; events are recorded (or not) from here on. */
-const controlSeen = (page: Page, on: boolean) => expect(page.locator('#settings-control [role="switch"]')).toHaveAttribute('aria-checked', String(on));
+const controlSeen = (page: Page, on: boolean) => expect(page.locator('#settings-control [role="switch"]').first()).toHaveAttribute('aria-checked', String(on));
 const recorded = (page: Page, type: string) => page.evaluate(type => window.__mockEvents.filter(event => event.type === type), type);
 const selectParagraph = (page: Page, text: string) => page.evaluate(text => {
   const paragraph = [...document.querySelectorAll('.reader-text-content p')].find(element => element.textContent?.includes(text))!;

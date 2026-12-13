@@ -184,7 +184,10 @@ const AGENT_IDLE_MS: u64 = 10 * 60 * 1000;
 const FOLLOW_GRACE_MS: u64 = 5_000;
 const AGENT_SWEEP: Duration = Duration::from_secs(1);
 const CLIENT_TEXT_CHARS: usize = 64;
-const AGENT_KINDS: [&str; 6] = ["omp", "claude", "codex", "cursor", "other", "unknown"];
+const AGENT_KINDS: [&str; 15] = [
+    "omp", "claude", "codex", "cursor", "other", "unknown",
+    "gemini", "copilot", "amp", "aider", "opencode", "cline", "windsurf", "droid", "goose",
+];
 
 type EventSink = Arc<dyn Fn(&str, Value) + Send + Sync>;
 
@@ -1188,6 +1191,22 @@ impl ControlBridge {
         }
         let id = req.id.clone();
         let method = req.method.as_str();
+
+        // Fast-path: serve cached contact sheets directly from Rust disk cache without webview round-trip.
+        if method == "view" && req.params.get("grid").and_then(Value::as_bool) != Some(true) {
+            if let (Some(path), Some(arr)) = (
+                req.params.get("path").and_then(Value::as_str).filter(|s| !s.is_empty()),
+                req.params.get("pages").and_then(Value::as_array),
+            ) {
+                let pages: Vec<u32> = arr.iter().filter_map(|v| v.as_u64().and_then(|n| u32::try_from(n).ok())).collect();
+                if pages.len() == arr.len() {
+                    if let Some(cached) = crate::doc_index::try_serve_cached_sheet(app, path, &pages) {
+                        return ControlResponse::ok(id, cached);
+                    }
+                }
+            }
+        }
+
         if !self.wait_ready(READY_TIMEOUT) {
             return ControlResponse::err(id, "Hold My Brief is still starting up. Try again in a moment.");
         }
@@ -2075,5 +2094,15 @@ mod tests {
         assert!(of("claude").get("lastAction").is_none());
         assert!(agents.record_action(&("codex".into(), Some(1)), &action, 1).is_none());
         let _ = other;
+    }
+
+    #[test]
+    fn extended_agent_kinds_are_preserved() {
+        for kind in ["gemini", "copilot", "amp", "aider", "opencode", "cline", "windsurf", "droid", "goose"] {
+            let info = ClientInfo::from_value(Some(&json!({ "kind": kind, "name": kind })));
+            assert_eq!(info.kind, kind);
+        }
+        let unknown = ClientInfo::from_value(Some(&json!({ "kind": "not-a-known-kind", "name": "custom" })));
+        assert_eq!(unknown.kind, "other");
     }
 }

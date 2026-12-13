@@ -2,7 +2,7 @@ import { getDocument, GlobalWorkerOptions, TextLayer, type PageViewport, type PD
 import workerURL from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import 'pdfjs-dist/web/pdf_viewer.css';
 import './pdf.css';
-import type { Locator, OutlineItem, PageThumbnails, Position, PreviewSink, ReaderAdapter, ReaderContext, ReaderOptions, ReaderSource, ThumbnailPriority } from '../types';
+import type { Locator, OutlineItem, PageThumbnails, Position, PreviewSink, ReaderAdapter, ReaderContext, ReaderOptions, ReaderSource, TextBlock, ThumbnailPriority, VisualSnapshot } from '../types';
 import { MIN_SPREAD_WIDTH, pagesLabel, spreadPages } from '../spread';
 import { searchUnits, type DocumentSearch, type SearchHit, type SearchOptions, type UnitText } from '../search';
 import { BitmapCache, PREVIEW_CACHE_BYTES, THUMBNAIL_HEIGHT } from '../page-strip';
@@ -10,6 +10,8 @@ import { PREVIEW_CLASS } from '../zoom-gesture';
 import { restoreView, type Anchor } from '../zoom-anchor';
 import { clampZoom, DEFAULT_LIMITS, type ZoomLimits } from '../zoom';
 import { canvasPng, planArea, type AreaCapture, type Box } from '../area';
+import { ocrPdfPage, putDocIndex, putDocSheet, readDocSheet } from '../bridge';
+import { drawCoordinateGrid, extractPdfPageBlocks, renderPdfContactSheet, warmOpenPdfIndex, type DocIndex } from '../doc-index';
 
 GlobalWorkerOptions.workerSrc = workerURL;
 /** Bound on decoded page bitmaps kept for instant page turns (bytes of canvas backing store). */
@@ -79,13 +81,16 @@ export class PdfAdapter implements ReaderAdapter {
   /** True once the page in `render` has everything, text layer and links included; thumbnails wait for it so the strip never delays first paint. */
   private settled = false;
   private explicitEnd = false;
+  private sourcePath?: string;
+  private cachedIndex: DocIndex | null = null;
+  private ocrInFlight = new Set<number>();
   private onScroll = () => { if (!this.host.hasAttribute('aria-busy')) {
     if (this.host.scrollTop < this.host.scrollHeight - this.host.clientHeight - 2) this.explicitEnd = false;
     this.report();
   } };
 
   async open(source: ReaderSource, host: HTMLElement, context: ReaderContext, options: ReaderOptions) {
-    this.host = host; this.context = context; this.options = { ...options };
+    this.host = host; this.context = context; this.options = { ...options }; this.sourcePath = source.path;
     host.classList.add('pdf-reader'); host.tabIndex = 0;
     host.setAttribute('aria-label', 'PDF reading surface');
     const root = new URL(`${import.meta.env.BASE_URL}pdfjs/`, location.href).href;
@@ -106,6 +111,11 @@ export class PdfAdapter implements ReaderAdapter {
     };
     walk(await this.doc.getOutline());
     await this.render(1);
+    if (this.sourcePath && this.doc) {
+      void warmOpenPdfIndex(this.doc, this.sourcePath, () => this.disposed).then(idx => {
+        if (!this.disposed && idx) this.cachedIndex = idx;
+      });
+    }
     host.addEventListener('scroll', this.onScroll, { passive: true });
     let size = `${host.clientWidth}:${host.clientHeight}`;
     this.observer = new ResizeObserver(() => {
@@ -160,6 +170,7 @@ export class PdfAdapter implements ReaderAdapter {
       const laid = this.layout(pages, numbers, spread); this.nextLevel = laid.level;
       const shown = laid.items.map(({ viewport, scale, dpr, pixelsWidth, pixelsHeight, key }, index) => {
         const surface = document.createElement('div'); surface.className = 'pdf-page';
+        surface.dataset.page = String(numbers[index]);
         surface.style.width = `${viewport.width}px`; surface.style.height = `${viewport.height}px`;
         surface.style.setProperty('--scale-factor', String(scale));
         surface.style.setProperty('--total-scale-factor', String(scale));
@@ -290,6 +301,38 @@ export class PdfAdapter implements ReaderAdapter {
     for (const page of previous) if (!pages.includes(page)) page.cleanup();
     this.paintMarks();
     this.report();
+    this.warmVisiblePagesOcr(numbers);
+  }
+
+  /** Quietly OCRs newly shown scanned pages in the background so `point --match` / `read --boxes` hit cache immediately. */
+  private warmVisiblePagesOcr(numbers: number[]) {
+    const path = this.sourcePath;
+    if (!path || this.disposed || !this.doc) return;
+    for (const p of numbers) {
+      if (this.ocrInFlight.has(p)) continue;
+      const cached = this.cachedIndex?.pages.find(x => x.page === p);
+      if (cached && (!cached.imageOnly || cached.blocks.length > 0)) continue;
+      this.ocrInFlight.add(p);
+      void (async () => {
+        try {
+          const nativeText = await this.pageText(p);
+          if (this.disposed || nativeText.trim().length > 0) return;
+          const ocrBlocks = await ocrPdfPage(path, p);
+          if (this.disposed || !ocrBlocks.length || !this.doc) return;
+          if (!this.cachedIndex) this.cachedIndex = { v: 1, numPages: this.doc.numPages, pages: [] };
+          const entry = { page: p, imageOnly: false, blocks: ocrBlocks };
+          const idx = this.cachedIndex.pages.findIndex(x => x.page === p);
+          if (idx >= 0) this.cachedIndex.pages[idx] = entry;
+          else this.cachedIndex.pages.push(entry);
+          this.textCache.set(p, ocrBlocks.map(b => b.text).join(' '));
+          void putDocIndex(path, JSON.stringify(this.cachedIndex));
+        } catch {
+          // Best-effort background OCR
+        } finally {
+          this.ocrInFlight.delete(p);
+        }
+      })();
+    }
   }
 
   /** Keeps a bounded set of rendered bitmaps so the next/previous turn can blit instead of rasterize. */
@@ -466,13 +509,17 @@ export class PdfAdapter implements ReaderAdapter {
     return { hits, truncated };
   }
 
-  /** Extracts (and caches) the plain text of one page. */
+  /** Extracts (and caches) the plain text of one page, falling back to cached Layer 3 OCR blocks for scanned pages. */
   private async pageText(number: number): Promise<string> {
     const cached = this.textCache.get(number);
-    if (cached !== undefined) return cached;
+    if (cached !== undefined && cached.trim().length > 0) return cached;
+    const ocrCached = this.cachedIndex?.pages.find(p => p.page === number && p.blocks.length > 0);
     const doc = this.doc;
-    if (!doc) return '';
-    const text = (await (await doc.getPage(number)).getTextContent()).items.map(item => ('str' in item ? item.str : '')).join(' ');
+    if (!doc) return ocrCached ? ocrCached.blocks.map(b => b.text).join(' ') : '';
+    let text = (await (await doc.getPage(number)).getTextContent()).items.map(item => ('str' in item ? item.str : '')).join(' ');
+    if (!text.trim() && ocrCached) {
+      text = ocrCached.blocks.map(b => b.text).join(' ');
+    }
     this.textCache.set(number, text);
     return text;
   }
@@ -482,6 +529,104 @@ export class PdfAdapter implements ReaderAdapter {
     const position = this.getPosition(), pages = [...this.pages];
     const texts = await Promise.all(pages.map(page => this.pageText(page)));
     return { label: position.label, text: texts.map((text, index) => `[${this.labels?.[pages[index] - 1] || `Page ${pages[index]}`}]\n${text}`).join('\n\n').slice(0, limit) };
+  }
+
+  /** Tier 1 (+ Layer 3 OCR fallback on scanned pages): structured text blocks with normalized 0..1 bounding boxes `[x, y, w, h]`. */
+  async readBlocks(pageNumber?: number, limit = 10_000): Promise<{ label: string; page: number; imageOnly: boolean; ocr?: boolean; blocks: TextBlock[] }> {
+    const doc = this.doc;
+    if (!doc || this.disposed) throw new Error('The PDF is no longer open.');
+    const target = pageNumber ?? this.pages[0] ?? 1;
+    if (!Number.isInteger(target) || target < 1 || target > doc.numPages) {
+      throw new Error(`Enter a physical page from 1 to ${doc.numPages}.`);
+    }
+    const rot = this.options?.rotation ?? 0;
+    const printed = this.labels?.[target - 1];
+    const label = printed && printed !== String(target) ? `Page ${target} of ${doc.numPages} (${printed})` : `Page ${target} of ${doc.numPages}`;
+
+    // Instant Layer 1 cache hit when unrotated and blocks are already present (native text or prior Layer 3 OCR)
+    const cached = rot % 360 === 0 ? this.cachedIndex?.pages.find(p => p.page === target) : undefined;
+    if (cached && (!cached.imageOnly || cached.blocks.length > 0)) {
+      return { label, page: target, imageOnly: cached.imageOnly, blocks: cached.blocks };
+    }
+
+    const extracted = cached ?? await extractPdfPageBlocks(await doc.getPage(target), target, rot, limit);
+    if (!extracted.imageOnly || extracted.blocks.length > 0) {
+      return { label, page: target, imageOnly: extracted.imageOnly, blocks: extracted.blocks };
+    }
+
+    // Layer 3: scanned/image-only page — run native Apple Vision OCR and merge back into Layer 1 disk cache
+    if (rot % 360 === 0 && this.sourcePath) {
+      const ocrBlocks = await ocrPdfPage(this.sourcePath, target);
+      if (ocrBlocks.length > 0) {
+        if (!this.cachedIndex) {
+          this.cachedIndex = { v: 1, numPages: doc.numPages, pages: [] };
+        }
+        const entry = { page: target, imageOnly: false, blocks: ocrBlocks };
+        const existingIdx = this.cachedIndex.pages.findIndex(p => p.page === target);
+        if (existingIdx >= 0) this.cachedIndex.pages[existingIdx] = entry;
+        else this.cachedIndex.pages.push(entry);
+        void putDocIndex(this.sourcePath, JSON.stringify(this.cachedIndex));
+        return { label, page: target, imageOnly: false, ocr: true, blocks: ocrBlocks };
+      }
+    }
+
+    return { label, page: target, imageOnly: true, blocks: [] };
+  }
+
+  /** Tier 2: renders one PDF page or a numbered multi-page contact sheet (up to 12 pages) as inline JPEG. */
+  async renderVisual(options: { page?: number; pages?: number[]; maxEdge?: number; grid?: boolean } = {}): Promise<VisualSnapshot> {
+    const doc = this.doc;
+    if (!doc || this.disposed) throw new Error('The PDF is no longer open.');
+    const requested = options.pages?.length
+      ? [...new Set(options.pages.filter(p => Number.isInteger(p) && p >= 1 && p <= doc.numPages))].slice(0, 12)
+      : [options.page ?? this.pages[0] ?? 1];
+    if (!requested.length || requested.some(p => p < 1 || p > doc.numPages)) {
+      throw new Error(`Enter physical page numbers from 1 to ${doc.numPages}.`);
+    }
+    const rot = this.options?.rotation ?? 0;
+
+    if (requested.length === 1) {
+      const pNum = requested[0];
+      const page = await doc.getPage(pNum);
+      const base = page.getViewport({ scale: 1, rotation: (page.rotate + rot) % 360 });
+      const maxEdge = Math.min(1600, Math.max(480, options.maxEdge ?? 1280));
+      const scale = Math.min(2.5, maxEdge / Math.max(1, base.width, base.height));
+      const vp = page.getViewport({ scale, rotation: (page.rotate + rot) % 360 });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(vp.width));
+      canvas.height = Math.max(1, Math.round(vp.height));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Could not render PDF page.');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvas, canvasContext: ctx, viewport: vp }).promise;
+      if (options.grid) drawCoordinateGrid(ctx, canvas.width, canvas.height);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.84);
+      const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
+      return { label: `Page ${pNum} of ${doc.numPages}`, mediaType: 'image/jpeg', base64, width: canvas.width, height: canvas.height, pages: [pNum] };
+    }
+
+    // Instant Layer 2 cache hit for contiguous unrotated contact sheets
+    const contiguous = rot % 360 === 0 && requested.every((p, idx) => idx === 0 || p === requested[idx - 1] + 1);
+    if (contiguous && this.sourcePath) {
+      const cached = await readDocSheet(this.sourcePath, requested[0], requested.length);
+      if (cached) {
+        return {
+          label: `Contact sheet · pages ${requested[0]}–${requested[requested.length - 1]} (${requested.length} pages)`,
+          mediaType: 'image/jpeg',
+          base64: cached.base64,
+          width: cached.width,
+          height: cached.height,
+          pages: requested,
+        };
+      }
+    }
+
+    const snap = await renderPdfContactSheet(doc, requested, rot);
+    if (contiguous && this.sourcePath) {
+      void putDocSheet(this.sourcePath, requested[0], requested.length, { base64: snap.base64, width: snap.width, height: snap.height });
+    }
+    return snap;
   }
 
   /**

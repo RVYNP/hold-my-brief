@@ -244,4 +244,53 @@ describe('opening a document ends the turn', () => {
     expect(send).toHaveBeenCalledTimes(4);
     expect(env.readText).toHaveBeenCalledTimes(1);
   });
+
+  it('prunes older page images so no request carries more than 8 images across rounds', async () => {
+    const viewTool = {
+      name: 'view_page',
+      description: 'Render a page',
+      input_schema: { type: 'object' as const, properties: { page: { type: 'number' } } },
+      run: vi.fn(async (input: Record<string, unknown>) => ({
+        result: `Rendered page ${input.page}`,
+        image: { mediaType: 'image/png' as const, base64: 'iVBORw0KGgo=' },
+      })),
+    };
+    const seenImageCounts: number[] = [];
+    let callNum = 0;
+    const send = vi.fn(async (body: Record<string, unknown>) => {
+      let images = 0;
+      for (const m of body.messages as Message[]) {
+        if (!Array.isArray(m.content)) continue;
+        for (const b of m.content) {
+          if (b.type === 'tool_result' && Array.isArray(b.content)) {
+            for (const p of b.content) if (p.type === 'image') images++;
+          }
+        }
+      }
+      seenImageCounts.push(images);
+      if (callNum < 5) {
+        callNum++;
+        return reply(call(`v${callNum}`, 'view_page', { page: callNum }));
+      }
+      if (callNum === 5) {
+        callNum++;
+        return reply({ type: 'text', text: 'First 5 pages done.' });
+      }
+      if (callNum < 10) {
+        callNum++;
+        return reply(call(`v${callNum}`, 'view_page', { page: callNum }));
+      }
+      return reply({ type: 'text', text: 'Done inspecting 9 pages.' });
+    });
+
+    const history: Message[] = [];
+    const turn1 = await converse(history, 'inspect first 5 pages', options(send, [viewTool]));
+    expect(turn1.answer).toBe('First 5 pages done.');
+    const turn2 = await converse(history, 'inspect 4 more pages', options(send, [viewTool]));
+    expect(turn2.answer).toBe('Done inspecting 9 pages.');
+    expect(viewTool.run).toHaveBeenCalledTimes(9);
+    expect(Math.max(...seenImageCounts)).toBe(8);
+    expect(seenImageCounts[seenImageCounts.length - 1]).toBe(8);
+    expect(JSON.stringify(history)).toContain('[earlier page image omitted]');
+  });
 });

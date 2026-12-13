@@ -5,27 +5,50 @@ import { getBrowserFile, getBrowserLibrary, mutateBrowserLibrary } from './libra
 import type { Library, LibraryChange, LibraryDocument } from './catalog-types';
 import { applyLibraryChange, localDocument, requireCollection } from './library-model';
 import { emptySession, readSession, type TabSession } from './tabs';
+import { browserAgentStatus, readOnboardingDone, writeOnboardingDone, type AgentSetupStatus } from './onboarding-state';
 export type { Library, LibraryChange, LibraryDocument, Collection } from './catalog-types';
+export type { AgentSetupStatus } from './onboarding-state';
 export const desktop = isTauri();
 export type WindowState = { width: number; height: number; pinned: boolean; locked: boolean };
 export type Recent = { path: string; name: string; format: Format; lastOpened: number | string };
 export type Saved = { locator: Locator; options: ReaderOptions; progress?: Progress };
 export type Opened = { id: string; path: string; name: string; format: Format; bytes: Uint8Array; previousState?: Saved; warning?: string };
 export type OpenedMeta = Omit<Opened, 'bytes'>;
-export type State = { recents: Recent[]; window: WindowState; tabs: TabSession; warning?: string };
+export type State = { recents: Recent[]; window: WindowState; tabs: TabSession; onboardingCompleted?: boolean; warning?: string };
 export const imageFormats: Record<string, true> = { png: true, jpg: true, jpeg: true, webp: true, gif: true, avif: true, bmp: true, svg: true };
 
 // Failed renders can be garbage-collected together with their pending file.
 const pendingFiles = new WeakMap<Opened, File>();
 const confirmed = new WeakSet<Opened>();
 export const native = <T>(command: string, args?: Record<string, unknown>) => invoke<T>(command, args);
+/** Fast disk mtime+size fingerprint for detecting whether an already-open tab changed on disk. */
+export async function fileStamp(path: string): Promise<string | null> {
+  if (!desktop || !path || path.startsWith('hold-my-brief:')) return null;
+  return native<string | null>('file_stamp', { path }).catch(() => null);
+}
 /** The browser build keeps the open tabs here. It is not under the `hold-my-brief:` prefix that "Delete saved reading data" clears, matching the desktop build, which keeps them across that too. */
 const browserTabsKey = 'hold-my-brief-tabs';
 function browserTabs(): TabSession {
   try { return readSession(JSON.parse(localStorage.getItem(browserTabsKey) ?? 'null')); } catch { return emptySession(); }
 }
 export async function state(): Promise<State> {
-  return desktop ? native<State>('get_state').then(saved => ({ ...saved, tabs: readSession(saved.tabs) })) : { recents: [], window: { width: 420, height: 620, pinned: false, locked: false }, tabs: browserTabs() };
+  return desktop ? native<State>('get_state').then(saved => ({ ...saved, tabs: readSession(saved.tabs) })) : { recents: [], window: { width: 420, height: 620, pinned: false, locked: false }, tabs: browserTabs(), onboardingCompleted: readOnboardingDone() };
+}
+export async function setOnboardingCompleted(completed: boolean): Promise<void> {
+  writeOnboardingDone(completed);
+  if (desktop) await native('set_onboarding_completed', { completed }).catch(() => undefined);
+}
+export async function getAgentSetupStatus(): Promise<AgentSetupStatus> {
+  if (!desktop) return browserAgentStatus;
+  return (await native<AgentSetupStatus | null>('onboarding_agent_status').catch(() => null)) ?? browserAgentStatus;
+}
+export async function installHmbCli(): Promise<AgentSetupStatus> {
+  if (!desktop) throw Error('CLI installation is available in the desktop app.');
+  return native<AgentSetupStatus>('onboarding_install_cli');
+}
+export async function installAgentSkill(agent: string): Promise<AgentSetupStatus> {
+  if (!desktop) throw Error('Skill installation is available in the desktop app.');
+  return native<AgentSetupStatus>('onboarding_install_skill', { agent });
 }
 /** Remembers which documents are open as tabs, in order, and which one is showing. */
 export async function saveTabs(session: TabSession): Promise<void> {
@@ -249,4 +272,36 @@ export async function readLibraryRange(path: string, offset: number, length: num
   }
   const file = await getBrowserFile(path);
   return { total: file.size, key: `${file.size}:${file.lastModified}`, bytes: new Uint8Array(await file.slice(offset, offset + length).arrayBuffer()) };
+}
+export type CachedDocSheet = { base64: string; width: number; height: number };
+/** Cached Layer 1 document layout/block index JSON for `path`, or `null` if unindexed or stale. */
+export async function readDocIndex(path: string): Promise<string | null> {
+  if (!desktop || !path) return null;
+  try { return await native<string | null>('read_doc_index', { path }); } catch { return null; }
+}
+/** Persists a Layer 1 document layout/block index JSON for `path` (desktop cache only). */
+export async function putDocIndex(path: string, json: string): Promise<void> {
+  if (!desktop || !path) return;
+  try { await native('put_doc_index', { path, json }); } catch { /* best-effort cache */ }
+}
+/** Cached Layer 2 numbered contact sheet for `path` (`start`..`start+count-1`), or `null`. */
+export async function readDocSheet(path: string, start: number, count: number): Promise<CachedDocSheet | null> {
+  if (!desktop || !path) return null;
+  try { return await native<CachedDocSheet | null>('read_doc_sheet', { path, start, count }); } catch { return null; }
+}
+/** Persists a Layer 2 numbered contact sheet JPEG for `path` (desktop cache only). */
+export async function putDocSheet(path: string, start: number, count: number, sheet: CachedDocSheet): Promise<void> {
+  if (!desktop || !path) return;
+  try { await native('put_doc_sheet', { path, start, count, width: sheet.width, height: sheet.height, base64: sheet.base64 }); } catch { /* best-effort cache */ }
+}
+/** Saves a rendered visual snapshot to `<app_cache_dir>/doc-index/views/` and returns its local file path. */
+export async function saveAgentView(base64: string): Promise<string> {
+  if (!desktop) throw new Error('Visual agent views require the desktop app.');
+  return native<string>('save_agent_view', { base64 });
+}
+/** Runs native Layer 3 OCR (Apple Vision on macOS) on one scanned PDF page, returning normalized 0..1 text blocks. */
+export async function ocrPdfPage(path: string, page: number): Promise<{ page: number; text: string; box: [number, number, number, number] }[]> {
+  if (!desktop || !path) return [];
+  try { return await native<{ page: number; text: string; box: [number, number, number, number] }[]>('ocr_pdf_page', { path, page }); }
+  catch { return []; }
 }
