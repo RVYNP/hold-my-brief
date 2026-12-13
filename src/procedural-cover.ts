@@ -52,7 +52,7 @@ export function familyFor(seed: number): CoverFamily { return coverFamilies[(see
 
 // ---- randomness ---------------------------------------------------------------------------------------------
 
-function mulberry32(seed: number): () => number {
+export function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => { a = a + 0x6d2b79f5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 }
@@ -169,7 +169,7 @@ const makers: Record<CoverFamily, Maker> = {
 
 // ---- dithering ----------------------------------------------------------------------------------------------
 
-const bayer4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+export const bayer4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
 /** Threshold in (0, 1) of the 8 x 8 Bayer matrix at a pixel: (m + .5) / 64. */
 export function bayer8(x: number, y: number): number {
@@ -209,7 +209,7 @@ const blueRanks =
 let blueTable: Float32Array | undefined;
 
 /** Thresholds in (0, 1) of the blue-noise table; every rank appears once. Decoded on first use (about 0.1 ms). */
-function blue(): Float32Array {
+export function blue(): Float32Array {
   if (blueTable) return blueTable;
   const bytes = atob(blueRanks), table = new Float32Array(blueSize * blueSize);
   for (let index = 0; index < table.length; index++) table[index] = ((bytes.charCodeAt(index * 2) | bytes.charCodeAt(index * 2 + 1) << 8) + .5) / table.length;

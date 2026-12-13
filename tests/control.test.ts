@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { BRIEF_PREFIX, createAgentFeed, handleControlRequest, resolveHeadingTarget, type ControlHost, type ControlStatusSnapshot } from '../src/control';
+import { BRIEF_PREFIX, createAgentFeed, handleControlRequest, resolveHeadingTarget, shouldReuseOpenTab, type ControlHost, type ControlStatusSnapshot } from '../src/control';
 
 function makeHost(): { host: ControlHost; calls: string[] } {
   const calls: string[] = [];
@@ -35,6 +35,28 @@ function makeHost(): { host: ControlHost; calls: string[] } {
       return 'Page 14 of 40';
     }),
     readText: vi.fn(async () => ({ label: 'Page 14 of 40', text: 'Refresh tokens rotate on use.' })),
+    readBlocks: vi.fn(async (page = 14) => ({
+      label: `Page ${page} of 40`,
+      page,
+      imageOnly: false,
+      blocks: [
+        { page, text: 'Token Rotation Overview', box: [0.1, 0.12, 0.5, 0.05] as [number, number, number, number] },
+        { page, text: 'Stratos cheat: X, Y, Z, Y, X on mode select', box: [0.298, 0.316, 0.467, 0.05] as [number, number, number, number] },
+      ],
+    })),
+    renderVisual: vi.fn(async opts => ({
+      label: `Page ${opts?.page ?? 14} of 40`,
+      mediaType: 'image/jpeg' as const,
+      base64: 'AAAA',
+      width: 800,
+      height: 1100,
+      pages: opts?.pages ?? [opts?.page ?? 14],
+    })),
+    saveViewImage: vi.fn(async () => '/tmp/view-1.jpg'),
+    pointTo: vi.fn(async target => {
+      calls.push(`pointTo:${target.page ?? 'cur'}:${target.box.join(',')}:${target.extraBoxes?.length ?? 0}`);
+      return `Page ${target.page ?? 14} of 40`;
+    }),
     selection: () => 'token refresh',
     closeTab: vi.fn(target => [target.path ?? `${BRIEF_PREFIX}${target.id ?? 'default'}`]),
     setAppearance: vi.fn(() => 'Graphite (dark)'),
@@ -105,6 +127,36 @@ describe('control dispatcher', () => {
     const reply = await handleControlRequest(host, 'cmd', { pin: true, lock: false, preset: 'reading', appearance: { theme: 'graphite' }, command: 'split-down' }) as { done: string[] };
     expect(reply.done).toEqual(['Keep on top on', 'Size unlocked', 'Reading size', 'Graphite (dark)', 'Ran split-down']);
   });
+
+  it('short-circuits openFile in goto, view, and point when the requested path is already active', async () => {
+    const { host, calls } = makeHost();
+    await handleControlRequest(host, 'goto', { path: '/tmp/spec.pdf', target: '15' });
+    await handleControlRequest(host, 'view', { path: '/tmp/spec.pdf', page: 14, grid: true });
+    await handleControlRequest(host, 'point', { path: '/tmp/spec.pdf', page: 14, box: [0.1, 0.2, 0.3, 0.1] });
+    expect(calls.filter(c => c.startsWith('openFile:'))).toEqual([]);
+    expect(calls).toContain('pointTo:14:0.1,0.2,0.3,0.1:0');
+  });
+
+  it('supports batch boxes, --block index, and --match phrase in point', async () => {
+    const { host, calls } = makeHost();
+    const batch = await handleControlRequest(host, 'point', {
+      page: 14,
+      boxes: [
+        { box: [0.1, 0.2, 0.3, 0.05], note: 'First' },
+        { box: [0.1, 0.4, 0.3, 0.05], note: 'Second' },
+      ],
+    }) as Record<string, unknown>;
+    expect(batch.count).toBe(2);
+    expect(calls[calls.length - 1]).toBe('pointTo:14:0.1,0.4,0.3,0.05:1');
+
+    const byBlock = await handleControlRequest(host, 'point', { page: 14, block: 0 }) as Record<string, unknown>;
+    expect(byBlock.block).toBe(0);
+    expect(byBlock.matchedText).toBe('Token Rotation Overview');
+
+    const byMatch = await handleControlRequest(host, 'point', { page: 14, match: 'stratos cheat' }) as Record<string, unknown>;
+    expect(byMatch.block).toBe(1);
+    expect(byMatch.box).toEqual([0.298, 0.316, 0.467, 0.05]);
+  });
 });
 
 describe('what a request says about the document it moved in', () => {
@@ -145,5 +197,16 @@ describe('the agent feed', () => {
     stop();
     feed.agentAction({ agent: { kind: 'omp', name: 'omp' }, method: 'show' });
     expect(actions).toEqual([{ agent: { kind: 'claude', name: 'Claude Code', pid: 3 }, method: 'goto', path: '/a.pdf', target: '12' }]);
+  });
+});
+
+describe('shouldReuseOpenTab (file_stamp fast path)', () => {
+  it('reuses an open tab only when both disk stamps are known and equal and reload is not forced', () => {
+    expect(shouldReuseOpenTab('1700000:4096', '1700000:4096', false)).toBe(true);
+    expect(shouldReuseOpenTab('1700001:4096', '1700000:4096', false)).toBe(false);
+    expect(shouldReuseOpenTab(null, '1700000:4096', false)).toBe(false);
+    expect(shouldReuseOpenTab('1700000:4096', undefined, false)).toBe(false);
+    expect(shouldReuseOpenTab(null, undefined, false)).toBe(false);
+    expect(shouldReuseOpenTab('1700000:4096', '1700000:4096', true)).toBe(false);
   });
 });

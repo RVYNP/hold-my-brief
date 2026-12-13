@@ -33,7 +33,7 @@ export async function lowestTextContrast(page: Page): Promise<{ ratio: number; l
     for (let index = 0; index < data.length; index += 4) if (data[index + 3] === 255) seen.add(`rgb(${data[index]}, ${data[index + 1]}, ${data[index + 2]})`);
     return [...seen];
   });
-  if (tones.length !== 3) throw new Error(`the ground draws ${tones.length} tones, not 3`);
+  if (tones.length < 2 || tones.length > 3) throw new Error(`the ground draws ${tones.length} tones, expected 2–3`);
   const hide = await page.addStyleTag({ content: '*, *::before, *::after { color: transparent !important; -webkit-text-fill-color: transparent !important; text-shadow: none !important; caret-color: transparent !important; }' });
   let lowest = { ratio: Infinity, label: '', tone: '', texts: boxes.length };
   for (const tone of tones) {

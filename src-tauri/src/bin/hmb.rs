@@ -285,16 +285,20 @@ USAGE:
   hmb brief [--id ID] [--title TITLE] [--format md|txt|svg]
             [--file FILE | --text TEXT | --stdin] [--append] [--base-dir DIR]
             [--split right|down] [--target T] [--find Q] [--pin] [--focus]
-  hmb read [--limit N] [--selection] [--json]
+  hmb read [--boxes] [--page N] [--limit N] [--selection] [--pane ID] [--json]
+  hmb view [--page N | --sheet START [COUNT]] [--path FILE] [--expect FILE] [--pane ID] [--max-edge N] [--grid] [--json]
+           Render a PDF page or numbered contact sheet (2–12 pages) to a local JPEG for vision reading (--grid adds 0.1–0.9 ruler)
+  hmb point [--box X,Y,W,H | --boxes JSON | --block IDX | --match TEXT | --match-all TEXT] [--page N] [--path FILE] [--expect FILE] [--note TEXT] [--add] [--pane ID]
+  hmb point --clear                 Clear active visual highlights
   hmb find <query> [--show [INDEX]] [--case] [--word] [--json]
-  hmb goto <target>
+  hmb goto <target> [--path FILE] [--expect FILE] [--pane ID]
   hmb outline [--json]
   hmb close [<id-or-path> | --briefs]
   hmb cmd [<command-id>] [--theme NAME] [--mode system|light|dark] [--page theme|white|sepia|dim]
           [--pin | --unpin] [--lock | --unlock] [--compact | --reading] [--focus]
   hmb events [--since N] [--wait SECONDS] [--type a,b] [--limit N] [--follow]
              Wait for what the user does: selection, page, tab, send, area (--follow: NDJSON, never ends)
-  hmb mcp                           Run compact stdio MCP server (5 tools)
+  hmb mcp                           Run compact stdio MCP server (7 tools)
   hmb ping                          Check connection
 
 GLOBAL FLAGS:
@@ -343,6 +347,9 @@ fn parse_args(args: &[String]) -> Result<ParsedCall, String> {
 
     let cmd = rest[0].as_str();
     let tail = &rest[1..];
+    if tail.iter().any(|a| a == "--help" || a == "-h") {
+        return Ok(ParsedCall { show_help: true, ..ParsedCall::default() });
+    }
     if cmd == "mcp" {
         return Ok(ParsedCall {
             method: "mcp".into(),
@@ -376,8 +383,27 @@ fn parse_args(args: &[String]) -> Result<ParsedCall, String> {
             });
         }
         "goto" => {
-            let target = tail.first().ok_or("goto requires a target (page, line, percent, or heading).")?;
-            params.insert("target".into(), Value::String(target.clone()));
+            let mut idx = 0;
+            let mut target: Option<String> = None;
+            while idx < tail.len() {
+                match tail[idx].as_str() {
+                    "--path" => { params.insert("path".into(), Value::String(absolutize(&next_val(&mut idx, "--path")?))); }
+                    "--expect" => { params.insert("expect".into(), Value::String(absolutize(&next_val(&mut idx, "--expect")?))); }
+                    "--pane" => { params.insert("paneId".into(), Value::String(next_val(&mut idx, "--pane")?)); }
+                    "--heading" => { params.insert("heading".into(), Value::String(next_val(&mut idx, "--heading")?)); }
+                    flag if flag.starts_with('-') => return Err(format!("Unknown flag for goto: {flag}")),
+                    pos => {
+                        if target.is_none() { target = Some(pos.to_string()); }
+                        else { return Err(format!("Unexpected argument: {pos}")); }
+                    }
+                }
+                idx += 1;
+            }
+            if let Some(t) = target {
+                params.insert("target".into(), Value::String(t));
+            } else if !params.contains_key("heading") {
+                return Err("goto requires a target (page, line, percent, or --heading).".into());
+            }
             return Ok(ParsedCall { method: "goto".into(), params: Value::Object(params), json_out, auto_launch, mcp_mode: false, show_help: false, follow: false });
         }
         "show" => {
@@ -486,6 +512,11 @@ fn parse_args(args: &[String]) -> Result<ParsedCall, String> {
                         let n: u64 = next_val(&mut idx, "--limit")?.parse().map_err(|_| "--limit must be a positive integer.")?;
                         params.insert("limit".into(), Value::from(n));
                     }
+                    "--boxes" => { params.insert("boxes".into(), Value::Bool(true)); }
+                    "--page" => {
+                        let p: u64 = next_val(&mut idx, "--page")?.parse().map_err(|_| "--page must be a positive integer.")?;
+                        params.insert("page".into(), Value::from(p));
+                    }
                     "--selection" => { params.insert("selectionOnly".into(), Value::Bool(true)); }
                     "--pane" => { params.insert("paneId".into(), Value::String(next_val(&mut idx, "--pane")?)); }
                     flag => return Err(format!("Unknown flag for read: {flag}")),
@@ -493,6 +524,91 @@ fn parse_args(args: &[String]) -> Result<ParsedCall, String> {
                 idx += 1;
             }
             return Ok(ParsedCall { method: "read".into(), params: Value::Object(params), json_out, auto_launch, mcp_mode: false, show_help: false, follow: false });
+        }
+        "view" => {
+            let mut idx = 0;
+            while idx < tail.len() {
+                match tail[idx].as_str() {
+                    "--page" => {
+                        let p: u64 = next_val(&mut idx, "--page")?.parse().map_err(|_| "--page must be a positive integer.")?;
+                        params.insert("page".into(), Value::from(p));
+                    }
+                    "--sheet" => {
+                        let start: u64 = next_val(&mut idx, "--sheet")?.parse().map_err(|_| "--sheet requires START COUNT (e.g. --sheet 1 9).")?;
+                        let count: u64 = tail.get(idx + 1).and_then(|s| s.parse::<u64>().ok()).unwrap_or(9).clamp(2, 12);
+                        if tail.get(idx + 1).and_then(|s| s.parse::<u64>().ok()).is_some() { idx += 1; }
+                        let pages: Vec<Value> = (start..start + count).map(Value::from).collect();
+                        params.insert("pages".into(), Value::Array(pages));
+                    }
+                    "--path" => { params.insert("path".into(), Value::String(absolutize(&next_val(&mut idx, "--path")?))); }
+                    "--expect" => { params.insert("expect".into(), Value::String(absolutize(&next_val(&mut idx, "--expect")?))); }
+                    "--pane" => { params.insert("paneId".into(), Value::String(next_val(&mut idx, "--pane")?)); }
+                    "--max-edge" => {
+                        let n: u64 = next_val(&mut idx, "--max-edge")?.parse().map_err(|_| "--max-edge must be a positive integer.")?;
+                        params.insert("maxEdge".into(), Value::from(n));
+                    }
+                    "--grid" => { params.insert("grid".into(), Value::Bool(true)); }
+                    flag => return Err(format!("Unknown flag for view: {flag}")),
+                }
+                idx += 1;
+            }
+            return Ok(ParsedCall { method: "view".into(), params: Value::Object(params), json_out, auto_launch, mcp_mode: false, show_help: false, follow: false });
+        }
+        "point" => {
+            let mut idx = 0;
+            let mut collected_boxes: Vec<Value> = Vec::new();
+            while idx < tail.len() {
+                match tail[idx].as_str() {
+                    "--box" => {
+                        let raw = next_val(&mut idx, "--box")?;
+                        let nums: Result<Vec<f64>, _> = raw.split(',').map(|s| s.trim().parse::<f64>()).collect();
+                        let nums = nums.map_err(|_| "--box must be four numbers x,y,w,h in 0..1.")?;
+                        if nums.len() != 4 { return Err("--box must be four numbers x,y,w,h in 0..1.".into()); }
+                        collected_boxes.push(Value::Array(nums.into_iter().map(Value::from).collect()));
+                    }
+                    "--boxes" => {
+                        let raw = next_val(&mut idx, "--boxes")?;
+                        let parsed: Value = serde_json::from_str(&raw).map_err(|e| format!("--boxes must be valid JSON array: {e}"))?;
+                        let arr = parsed.as_array().ok_or("--boxes must be a JSON array of [x,y,w,h] or {box,note?,page?} items.")?;
+                        if arr.is_empty() { return Err("--boxes array cannot be empty.".into()); }
+                        collected_boxes.extend(arr.iter().cloned());
+                    }
+                    "--block" => {
+                        let b: u64 = next_val(&mut idx, "--block")?.parse().map_err(|_| "--block must be a non-negative integer index.")?;
+                        params.insert("block".into(), Value::from(b));
+                    }
+                    "--match" => { params.insert("match".into(), Value::String(next_val(&mut idx, "--match")?)); }
+                    "--match-all" => {
+                        params.insert("match".into(), Value::String(next_val(&mut idx, "--match-all")?));
+                        params.insert("matchAll".into(), Value::Bool(true));
+                    }
+                    "--page" => {
+                        let p: u64 = next_val(&mut idx, "--page")?.parse().map_err(|_| "--page must be a positive integer.")?;
+                        params.insert("page".into(), Value::from(p));
+                    }
+                    "--path" => { params.insert("path".into(), Value::String(absolutize(&next_val(&mut idx, "--path")?))); }
+                    "--expect" => { params.insert("expect".into(), Value::String(absolutize(&next_val(&mut idx, "--expect")?))); }
+                    "--note" => { params.insert("note".into(), Value::String(next_val(&mut idx, "--note")?)); }
+                    "--add" => { params.insert("add".into(), Value::Bool(true)); }
+                    "--clear" => { params.insert("clear".into(), Value::Bool(true)); }
+                    "--pane" => { params.insert("paneId".into(), Value::String(next_val(&mut idx, "--pane")?)); }
+                    flag => return Err(format!("Unknown flag for point: {flag}")),
+                }
+                idx += 1;
+            }
+            if collected_boxes.len() == 1 && collected_boxes[0].is_array() {
+                params.insert("box".into(), collected_boxes.remove(0));
+            } else if !collected_boxes.is_empty() {
+                params.insert("boxes".into(), Value::Array(collected_boxes));
+            }
+            let has_target = params.contains_key("box")
+                || params.contains_key("boxes")
+                || params.contains_key("block")
+                || params.contains_key("match");
+            if params.get("clear") != Some(&Value::Bool(true)) && !has_target {
+                return Err("point requires --box x,y,w,h, --boxes <json>, --block <index>, --match <text>, or --clear.".into());
+            }
+            return Ok(ParsedCall { method: "point".into(), params: Value::Object(params), json_out, auto_launch, mcp_mode: false, show_help: false, follow: false });
         }
         "find" => {
             let mut idx = 0;
@@ -849,6 +965,40 @@ fn mcp_tools() -> Value {
                     "types": { "type": "array", "items": { "type": "string", "enum": ["selection", "page", "tab", "send", "area"] } }
                 }
             }
+        },
+        {
+            "name": "hmb_view",
+            "description": "Render a PDF page, image, or numbered multi-page contact sheet (2–12 pages, Rust-cached) to a local JPEG file path for vision reading. Pass grid: true for a faint 0.1–0.9 coordinate ruler.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "Optional document path or library id." },
+                    "page": { "type": "integer", "description": "1-based physical page number." },
+                    "pages": { "type": "array", "items": { "type": "integer" }, "description": "2–12 page numbers for a contact sheet." },
+                    "maxEdge": { "type": "integer" },
+                    "grid": { "type": "boolean" }
+                }
+            }
+        },
+        {
+            "name": "hmb_point",
+            "description": "Jump to text or a region and highlight it live with your agent marker. Use `match` to find, jump to, and highlight a phrase in one call across PDFs (including scanned PDFs via Layer 3 OCR), Markdown, TXT, and EPUB; or pass `box` / `boxes` / `block` / `clear`.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "match": { "type": "string", "description": "Phrase to find, jump to, and highlight in one call." },
+                    "matchAll": { "type": "boolean", "description": "Highlight every matching block on the page." },
+                    "box": { "type": "array", "items": { "type": "number" }, "description": "Normalized 0..1 [x, y, w, h]." },
+                    "boxes": { "type": "array", "description": "Batch array of [x,y,w,h] or {box, note?, page?}." },
+                    "block": { "type": "integer", "description": "0-based block index from hmb read --boxes." },
+                    "page": { "type": "integer" },
+                    "path": { "type": "string" },
+                    "expect": { "type": "string" },
+                    "note": { "type": "string" },
+                    "add": { "type": "boolean" },
+                    "clear": { "type": "boolean" }
+                }
+            }
         }
     ])
 }
@@ -884,6 +1034,8 @@ fn handle_mcp_message(msg: &Value, auto_launch: bool) -> Option<Value> {
                 "hmb_status" => Some("status"),
                 "hmb_read" => Some("read"),
                 "hmb_events" => Some("events"),
+                "hmb_view" => Some("view"),
+                "hmb_point" => Some("point"),
                 _ => None,
             };
             match rpc_method {
@@ -1079,7 +1231,7 @@ mod tests {
         assert_eq!(init["result"]["serverInfo"]["name"], "hold-my-brief");
         let list = handle_mcp_message(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}), false).unwrap();
         let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["hmb_brief", "hmb_show", "hmb_status", "hmb_read", "hmb_events"]);
+        assert_eq!(names, ["hmb_brief", "hmb_show", "hmb_status", "hmb_read", "hmb_events", "hmb_view", "hmb_point"]);
     }
 
     #[test]
@@ -1271,5 +1423,27 @@ mod tests {
         let mut out = Vec::new();
         write_agents_human(&mut out, &reply).unwrap();
         assert_eq!(String::from_utf8(out).unwrap(), "omp 7 Ghostty listening last: show Plan\nunknown idle\n");
+    }
+
+    #[test]
+    fn parses_view_grid_and_point_batch_block_match() {
+        let view = parse_args(&vec_args(&["view", "--page", "10", "--grid"])).unwrap();
+        assert_eq!(view.method, "view");
+        assert_eq!(view.params["page"], 10);
+        assert_eq!(view.params["grid"], true);
+
+        let batch = parse_args(&vec_args(&[
+            "point", "--page", "10", "--boxes", r#"[{"box":[0.1,0.2,0.3,0.05],"note":"A"},{"box":[0.1,0.5,0.3,0.05],"note":"B"}]"#,
+        ])).unwrap();
+        assert_eq!(batch.params["boxes"].as_array().unwrap().len(), 2);
+
+        let multi = parse_args(&vec_args(&["point", "--box", "0.1,0.2,0.3,0.1", "--box", "0.2,0.4,0.3,0.1"])).unwrap();
+        assert_eq!(multi.params["boxes"].as_array().unwrap().len(), 2);
+
+        let blk = parse_args(&vec_args(&["point", "--page", "10", "--block", "2"])).unwrap();
+        assert_eq!(blk.params["block"], 2);
+
+        let m = parse_args(&vec_args(&["point", "--page", "10", "--match", "Stratos cheat"])).unwrap();
+        assert_eq!(m.params["match"], "Stratos cheat");
     }
 }

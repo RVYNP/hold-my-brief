@@ -25,7 +25,7 @@ async function openDocument(page: Page, name: string, format: string, bytes: Buf
   await expect(page.locator(`${HOST} ${format === 'pdf' ? 'canvas' : 'img'}`).first()).toBeVisible();
   await expect(page.locator('#loading')).toBeHidden();
   if (format === 'pdf') await expect(page.locator('#position')).toContainText('Page 1 of');
-  if (control_) await expect(page.locator('#settings-control [role="switch"]')).toHaveAttribute('aria-checked', String(control_.enabled));
+  if (control_) await expect(page.locator('#settings-control [role="switch"]').first()).toHaveAttribute('aria-checked', String(control_.enabled));
 }
 
 const areas = (page: Page) => page.evaluate(() => window.__mockAreas);

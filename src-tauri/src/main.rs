@@ -1,7 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod agent_icons;
 mod assistant;
 mod control;
+mod doc_index;
+mod ocr;
+mod onboarding;
 mod state;
 mod windows;
 mod catalog;
@@ -41,10 +45,12 @@ struct OpenedFile {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct StateView {
     recents: Vec<Recent>,
     window: WindowState,
     tabs: TabSession,
+    onboarding_completed: bool,
     warning: Option<String>,
 }
 
@@ -302,14 +308,30 @@ async fn index_folder(app: AppHandle) -> Result<Library, String> {
 }
 
 #[tauri::command]
+fn file_stamp(app: AppHandle, path: String) -> Option<String> {
+    let resolved = doc_index::resolve_authorized_file(&app, &path).ok()?;
+    let meta = fs::metadata(&resolved).ok()?;
+    let mtime = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
+    Some(format!("{mtime}:{}", meta.len()))
+}
+
+#[tauri::command]
 fn get_state(state: State<'_, Shared>) -> Result<StateView, String> {
     let store = state.lock().map_err(|_| "Reading state is unavailable")?;
     Ok(StateView {
         recents: store.saved.recents.clone(),
         window: store.saved.window.clone(),
         tabs: store.saved.tabs.clone(),
+        onboarding_completed: store.saved.onboarding_completed,
         warning: store.warning.clone(),
     })
+}
+
+#[tauri::command]
+fn set_onboarding_completed(completed: bool, state: State<'_, Shared>) -> Result<(), String> {
+    let mut store = state.lock().map_err(|_| "Reading state is unavailable")?;
+    store.saved.onboarding_completed = completed;
+    store.persist()
 }
 
 #[tauri::command]
@@ -678,7 +700,12 @@ fn main() {
         }))
         .invoke_handler(tauri::generate_handler![
             open_file,
+            file_stamp,
             get_state,
+            set_onboarding_completed,
+            onboarding::onboarding_agent_status,
+            onboarding::onboarding_install_cli,
+            onboarding::onboarding_install_skill,
             save_tabs,
             get_library,
             reading_progress,
@@ -694,6 +721,12 @@ fn main() {
             thumbnails::library_thumbnail_index,
             thumbnails::put_library_colours,
             thumbnails::read_library_range,
+            doc_index::read_doc_index,
+            doc_index::put_doc_index,
+            doc_index::read_doc_sheet,
+            doc_index::put_doc_sheet,
+            doc_index::save_agent_view,
+            ocr::ocr_pdf_page,
             index_folder,
             pending_open,
             confirm_open,
@@ -718,6 +751,10 @@ fn main() {
             control::read_brief,
             control::save_brief_as,
             control::unwatch_file,
+            agent_icons::choose_agent_icon,
+            agent_icons::set_agent_icon,
+            agent_icons::reset_agent_icon,
+            agent_icons::agent_icons,
             windows::set_pin,
             windows::set_lock,
             windows::set_preset,
@@ -745,6 +782,10 @@ fn main() {
                 route_open(app.handle(), early);
             }
             app.manage(thumbnails::ThumbnailCache::new(app.path().app_cache_dir()?.join("thumbs")));
+            app.manage(doc_index::DocIndexCache::new(app.path().app_cache_dir()?.join("doc-index")));
+            let _ = std::thread::Builder::new().name("hmb-ocr-warmup".into()).spawn(|| {
+                ocr::warmup();
+            });
             #[cfg(target_os = "macos")]
             install_menu(app)?;
             let window = app

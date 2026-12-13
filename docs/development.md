@@ -140,8 +140,9 @@ npm run smoke:agent                 # reset, launch hidden, drive it through hmb
 
 The smoke starts from an empty data folder and checks: the control socket answers; `show` (Markdown, a PDF at a
 page) and `goto`, with their `tab` and `page` events; `splitRefused` in a compact window; `cmd`'s reply for pin
-changes; `brief --append` adding once; chart and SVG briefs opening; `hmb mcp` listing five tools and answering
-`hmb_events`; `close --briefs`; and that `events --follow` exits 1 when the app quits without relaunching it.
+changes; `brief --append` adding once; chart and SVG briefs opening; `hmb mcp` listing exactly its seven tools by
+name and answering `hmb_events`; `close --briefs`; and that `events --follow` exits 1 when the app quits without
+relaunching it.
 `--gui` adds select-all and **Send selection to agent** with System Events keystrokes (it needs Accessibility
 permission and takes focus, so never run it unattended). `--keep` leaves the dev app running; then
 `eval "$(node scripts/dev-app.mjs env)"` points an `hmb` at it (`HMB_CONTROL_FILE`, `HMB_APP_BIN`). Set
