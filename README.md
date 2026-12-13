@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="#download"><b>Download for Windows or Mac</b></a> · <a href="docs/user-guide.md">User guide</a>
+  <a href="#download"><b>Download for Windows or Mac</b></a> · <a href="docs/user-guide.md">User guide</a> · <a href="docs/agent-control.md">Agent sidecar (<code>hmb</code>)</a>
 </p>
 
 ---
@@ -92,11 +92,21 @@ where you stopped. PDF, EPUB, Markdown, text and images. Your files never leave 
     </td>
   </tr>
   <tr>
-    <td colspan="2" valign="top">
+    <td valign="top">
       <h3>Ask it, if you want to</h3>
       Bring your own Anthropic, OpenRouter or OpenAI key and choose <b>Ask the assistant</b>: "where
-      does Darcy first appear?", "switch to dark". It answers from the page and can drive the reader.
-      Off until you add a key.
+      does Darcy first appear?", "switch to dark". It reads text blocks, scanned pages (via on-device
+      Apple Vision OCR on macOS) and inline page snapshots, and can point straight to passages with a
+      Focus Halo highlight. Off until you add a key.
+    </td>
+    <td valign="top">
+      <h3>Visual sidecar for coding agents</h3>
+      <b>Agent control</b> (on by default; turn it off in <b>Settings → Agent control</b>) lets local
+      agents drive Hold My Brief via the <code>hmb</code> CLI or <code>hmb mcp</code>: push live
+      Markdown/SVG/chart briefs, jump to exact DOM or OCR text matches (<code>--match</code> /
+      <code>--match-all</code>) with smart-margin comments, and switch open tabs without reloading.
+      Each of 13 named agents (plus <code>other</code> and <code>unknown</code>) gets a procedural
+      <b>Marker Kit</b> icon and colour.
     </td>
   </tr>
 </table>
@@ -158,7 +168,11 @@ its original format.
 
 - **Your files stay yours.** No account, no cloud, no analytics. It works offline.
 - **AI is off unless you turn it on.** Your own key, kept in the keychain. Only your question and the
-  text needed to answer it go to the provider you chose.
+  text or page snapshots needed to answer it (capped at 8 inline images per request, with remote URLs
+  refused) go to the provider you chose.
+- **Agent control is strictly local (on by default).** The `hmb` bridge uses an owner-only (`0600`)
+  Unix socket on macOS or a token-guarded `127.0.0.1` loopback listener on Windows. Turning it off in
+  **Settings → Agent control** closes the socket at once and removes `control.json`.
 - **Documents are never changed.** Reading positions and the library live in a small local data
   folder. Removing something from the library never deletes the file.
 - **Nothing runs behind your back.** Scripts inside documents are blocked, books open in a sandbox,
@@ -250,6 +264,7 @@ npm run dev         # or try the interface in a browser
 | | |
 | --- | --- |
 | [User guide](docs/user-guide.md) | Every feature, shortcut and setting in detail |
+| [Agent control (`hmb` CLI & MCP)](docs/agent-control.md) · [Agent icons (Marker Kit)](docs/agent-icons.md) | Drive Hold My Brief from coding agents, push live briefs, and customise procedural agent icons |
 | [Development guide](docs/development.md) | Build, test and package for Windows and macOS |
 | [Requirements](docs/floating-reader-prd.md) · [Research](docs/floating-reader-research-2026-10-22.md) | Why it works the way it does |
 | [Status](docs/floating-reader-implementation.md) · [Performance](docs/floating-reader-performance.md) · [macOS audit](docs/floating-reader-macos-and-performance-audit.md) | What's verified, what's measured, what's next |
