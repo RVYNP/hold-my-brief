@@ -4,7 +4,7 @@ Hold My Brief exposes a fast, local per-user control bridge so coding and resear
 
 ## Why `hmb` is fast and cheap for agents
 
-- **Zero idle token overhead:** Use the thin `hmb` CLI (or the compact 5-tool `hmb mcp` bridge) instead of loading dozens of tool schemas into every turn.
+- **Zero idle token overhead:** Use the thin `hmb` CLI (or the compact 7-tool `hmb mcp` bridge) instead of loading dozens of tool schemas into every turn.
 - **Single-call compound state:** Open a PDF, jump to page 14, highlight a match, split beside a Markdown spec, and pin on top in **one command**.
 - **In-place live briefs:** `hmb brief --id plan` renders ephemeral Markdown, charts, flowcharts, and sanitized SVGs directly in a dedicated tab — updating that same tab in place without cluttering your Library or Recents, and without stealing keyboard focus.
 - **Bidirectional context:** Browse a 300-page PDF in the GUI, select a paragraph, and let your terminal agent inspect it with `hmb status` / `hmb read --selection`.

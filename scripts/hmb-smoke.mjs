@@ -147,7 +147,7 @@ try {
     return 'document text only';
   });
 
-  await check('hmb mcp: 5 tools and hmb_events answers', async () => {
+  await check('hmb mcp: every tool listed and hmb_events answers', async () => {
     const lines = [
       { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'hmb-smoke', version: '0' } } },
       { jsonrpc: '2.0', method: 'notifications/initialized' },
@@ -157,7 +157,9 @@ try {
     const r = hmb(['mcp'], { input: lines, timeout: 15_000 });
     const replies = r.stdout.split('\n').filter(Boolean).map(l => JSON.parse(l));
     const tools = replies.find(x => x.id === 2)?.result?.tools?.map(t => t.name) ?? [];
-    expect(tools.length === 5 && tools.includes('hmb_events'), `tools: ${tools.join(', ')}`);
+    const want = ['hmb_brief', 'hmb_events', 'hmb_point', 'hmb_read', 'hmb_show', 'hmb_status', 'hmb_view'];
+    const got = [...tools].sort();
+    expect(got.join() === want.join(), `tools: ${tools.join(', ')}; want ${want.join(', ')}`);
     const reply = JSON.parse(replies.find(x => x.id === 3)?.result?.content?.[0]?.text ?? '{}');
     expect(reply.events?.some(e => e.type === 'tab'), `hmb_events: ${JSON.stringify(reply).slice(0, 200)}`);
     return tools.join(', ');
