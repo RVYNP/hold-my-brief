@@ -298,7 +298,7 @@ USAGE:
           [--pin | --unpin] [--lock | --unlock] [--compact | --reading] [--focus]
   hmb events [--since N] [--wait SECONDS] [--type a,b] [--limit N] [--follow]
              Wait for what the user does: selection, page, tab, send, area (--follow: NDJSON, never ends)
-  hmb mcp                           Run compact stdio MCP server (5 tools)
+  hmb mcp                           Run compact stdio MCP server (7 tools)
   hmb ping                          Check connection
 
 GLOBAL FLAGS:
