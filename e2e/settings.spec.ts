@@ -24,7 +24,7 @@ test('the toolbar holds only the documents: no pin, lock or ⋯ menu, and the ra
 
   // More: what the ⋯ menu listed besides the document's own actions (the assistant is the desktop app's).
   const more = sheet.locator('#settings-more');
-  await expect(more.getByRole('button')).toHaveText(['All commands…Ctrl K', 'Keyboard shortcuts', 'Clear recent files', 'Delete saved reading data…']);
+  await expect(more.getByRole('button')).toHaveText(['All commands…Ctrl K', 'Setup guide…', 'Keyboard shortcuts', 'Clear recent files', 'Delete saved reading data…']);
   await more.getByRole('button', { name: 'Keyboard shortcuts' }).click();
   await expect(sheet).toBeHidden();
   await expect(page.locator('#shortcuts')).toBeVisible();

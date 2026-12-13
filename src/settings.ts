@@ -21,7 +21,7 @@ import {
 } from './agent-appearance';
 
 /** The items of the More section: each runs the command of that name (the palette is the one that is not a command). */
-export type MoreItem = 'palette' | 'assistant' | 'shortcuts' | 'clear-recents' | 'clear-data';
+export type MoreItem = 'palette' | 'assistant' | 'setup' | 'shortcuts' | 'clear-recents' | 'clear-data';
 /** Supplied by the reader: what the sheet asks of the window, the library and the commands. */
 export type SettingsHost = {
   /** The Window section is the desktop app's: the browser build hides it. */
@@ -50,6 +50,7 @@ const sizes: [('compact' | 'reading'), string, string][] = [['compact', 'Compact
 const items: [MoreItem, string, string?, boolean?][] = [
   ['palette', 'All commands…', 'Ctrl K'],
   ['assistant', 'AI assistant…', undefined, true],
+  ['setup', 'Setup guide…'],
   ['shortcuts', 'Keyboard shortcuts'],
   ['clear-recents', 'Clear recent files'],
   ['clear-data', 'Delete saved reading data…'],
