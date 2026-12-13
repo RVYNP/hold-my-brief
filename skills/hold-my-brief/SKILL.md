@@ -105,6 +105,15 @@ hmb cmd --theme graphite --mode dark --page sepia
 
 The reply's `done` lists every change made. Restore anything you changed for a demo.
 
+## Visual reading & pointing (all documents, scanned PDFs, figures & images)
+
+- **One-call jump & highlight (preferred):** `hmb point --match "<phrase>" [--page N] [--path <id>] [--note "…"]` finds the phrase across the whole document (PDFs, scanned PDFs via Layer 3 OCR, Markdown, TXT, EPUB), jumps straight to it, and highlights the exact text immediately with your agent marker and `← Back`. Use `--match-all "<phrase>"` to highlight every match on a page in one call.
+- **Tier 1 + Layer 3 OCR (structured layout boxes):** `hmb read --boxes [--page N] --json` returns text blocks with normalized `0..1` `[x, y, w, h]` rects — automatically running native Apple Vision OCR on scanned pages and caching the result. Reference a block directly with `hmb point --block <index>`.
+- **Tier 2 (visual inspection & pure-image regions):** `hmb view --page N [--path <id>] [--grid] --json` renders a crisp page JPEG (`--grid` adds a faint `0.1–0.9` coordinate ruler for non-text figures); `hmb view --sheet START [COUNT] [--path <id>] --json` returns a numbered contact sheet (2–12 pages, Rust-cached < 15 ms). Read that `image` file directly instead of screenshotting the window.
+- **Batch & manual region pointing:** `hmb point --boxes '[{"box":[x,y,w,h],"note":"…"},…]'` highlights multiple regions in 1 call (or pass `--box x,y,w,h` with `--add`, and `hmb point --clear` to dismiss).
+- **Safe navigation:** pass `--path <id>` or `--expect <id>` to `hmb goto`, `hmb view`, or `hmb point` so you never move the wrong tab.
+- **Fastest transport:** `hmb mcp` exposes `hmb_point` and `hmb_view` alongside the core tools (~0.8 ms over persistent stdio).
+
 ## Clean up
 
 `hmb close --briefs` closes every brief; `hmb close <id-or-path>` one. Close what you opened when the task ends unless the user wants it kept.

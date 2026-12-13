@@ -1,7 +1,7 @@
 import './style.css';
 import { defaultOptions, type Format, type Position, type ReaderAdapter, type ReaderOptions } from './types';
 import { nudgeFor, parsePlacement, placementOf, resolvePlacement, serialisePlacement, type Point } from './view-controls-position';
-import { desktop, native, state, browserFile, fileStamp, persist, openExternal, confirmDocument, touchDocument, openLibraryDocument, chooseDocument, getLibrary, imageFormats, locateLibraryDocument, saveAgentView, saveTabs, type Opened, type Recent, type WindowState } from './bridge';
+import { desktop, native, state, browserFile, fileStamp, persist, openExternal, confirmDocument, touchDocument, openLibraryDocument, chooseDocument, getLibrary, imageFormats, locateLibraryDocument, saveAgentView, saveTabs, indexFolder, setOnboardingCompleted, getAgentSetupStatus, installHmbCli, installAgentSkill, type Opened, type Recent, type WindowState } from './bridge';
 import { emptyLibrary, type Library } from './catalog-types';
 import { createLibrary, type LibraryPlace } from './library';
 import { formatProgress, progressOf, type Progress } from './progress';
@@ -47,13 +47,17 @@ import { createContextMenu, type MenuEntry } from './context-menu';
 import { loadAssignedArt } from './agent-appearance';
 import { mountAgentPresencePreview } from './agent-presence-preview';
 import { BRIEF_PREFIX, briefIdOf, createAgentFeed, handleControlRequest, isBriefPath, shouldReuseOpenTab, type ControlHost } from './control';
+import { createOnboarding } from './onboarding';
+import { SAMPLE_BRIEF_ID, SAMPLE_BRIEF_MARKDOWN, SAMPLE_BRIEF_TITLE, readSetupNoticeDismissed, shouldShowSetupNotice, writeSetupNoticeDismissed, type OnboardingStep } from './onboarding-state';
 initAppearance();
 
 document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
   <header class="toolbar" data-tauri-drag-region><button id="library-toggle" class="icon-button" aria-label="Document library" aria-controls="library-root" aria-expanded="false" title="Document library (Ctrl+B)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m-3-12v8"/></svg></button><nav id="tab-strip" class="tab-strip" aria-label="Open documents" data-tauri-drag-region><div id="tab-list" class="tab-list" role="tablist" aria-label="Documents"></div><button id="tab-overflow" class="tab-overflow" aria-label="All tabs" title="All tabs" aria-haspopup="menu" aria-expanded="false" hidden></button></nav><button id="title" class="title" aria-haspopup="menu" aria-expanded="false" title="Open tabs"><strong id="filename">Hold My Brief</strong><span id="filekind">A reader that holds.</span><span id="tab-count" class="tab-count"></span></button><button id="settings-toggle" class="icon-button" aria-label="Settings" title="Settings">${railIcons.settings}</button><div class="caption" role="group" aria-label="Window"><button id="caption-minimize" aria-label="Minimize" title="Minimize"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5.5h10" stroke="currentColor"/></svg></button><button id="caption-maximize" aria-label="Maximize" title="Maximize"><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" aria-hidden="true"><rect class="caption-max" x=".5" y=".5" width="9" height="9"/><path class="caption-restore" d="M2.5 2.5V.5h7v7h-2M.5 2.5h7v7h-7z"/></svg></button><button id="caption-close" aria-label="Close" title="Close"><svg width="10" height="10" viewBox="0 0 10 10" stroke="currentColor" aria-hidden="true"><path d="M.5.5l9 9m0-9l-9 9"/></svg></button></div></header>
   <aside id="notice" role="status" hidden><span></span><button id="retry-save" hidden>Retry save</button><button id="dismiss-notice" aria-label="Dismiss message">×</button></aside>
+  <aside id="setup-notice" role="status" hidden><span>New here? Connect folders &amp; local agents.</span><button id="setup-notice-open" type="button">Set up</button><button id="setup-notice-dismiss" type="button" aria-label="Dismiss setup notice">×</button></aside>
   <div id="reader-layout"><div id="loading" role="status" hidden><span></span><button id="cancel">Cancel</button></div><div id="library-root"></div><nav id="library-rail"></nav>
-  <main id="workspace"><section id="empty"><div class="book-mark" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M9 3v18m4-13h3m-3 4h3"/></svg></div><p class="eyebrow">KEEP YOUR PLACE</p><h1>Hand it over.</h1><p>Drop a brief and it stays pinned<br>exactly where you leave it.</p><button id="empty-open" class="primary">Hold a brief <span>↗</span></button><p class="formats">PDF · EPUB · MARKDOWN · TEXT</p><div id="recents"></div><p id="preview-note" hidden>Browser preview · Pin and size lock are available in the desktop app.</p></section>
+  <main id="workspace"><section id="empty"><div class="book-mark" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M9 3v18m4-13h3m-3 4h3"/></svg></div><p class="eyebrow">KEEP YOUR PLACE</p><h1>Hand it over.</h1><p>Drop a brief and it stays pinned<br>exactly where you leave it.</p><div class="welcome-list"><div class="welcome-row"><span class="welcome-key">LIBRARIES</span><span class="welcome-val">Link local folders in place — never copied or moved</span></div><div class="welcome-row"><span class="welcome-key">AGENTS</span><span class="welcome-val">Terminal tools push live briefs over a local socket</span></div><div class="welcome-row"><span class="welcome-key">PRIVATE</span><span class="welcome-val">Offline by default, zero accounts or telemetry</span></div></div><div class="welcome-actions"><button id="empty-open" class="primary">Set up Hold My Brief <span>→</span></button><button id="empty-skip-open" type="button" class="welcome-secondary">Open a file right away</button></div><p class="formats">PDF · EPUB · MARKDOWN · TEXT</p><div id="recents"></div><p id="preview-note" hidden>Browser preview · Pin and size lock are available in the desktop app.</p></section>
+  <section id="onboarding" aria-label="Setup guide" hidden></section>
   <section id="tab-state" hidden><h2 id="tab-state-title"></h2><p id="tab-state-detail"></p><div class="tab-state-actions"><button id="tab-state-primary" class="primary"></button><button id="tab-state-close">Close tab</button></div></section>
   <div id="drop-overlay" hidden aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 18v-6M9 15h6"/></svg><strong>Drop to open in a new tab</strong><span id="drop-names"></span></div>
   <div id="view-controls" role="group" aria-label="View controls" hidden><button id="view-grip" type="button" aria-label="Move view controls" title="Drag to move · double-click to reset"><svg width="8" height="14" viewBox="0 0 8 14" fill="currentColor" aria-hidden="true"><circle cx="2" cy="3" r="1"/><circle cx="6" cy="3" r="1"/><circle cx="2" cy="7" r="1"/><circle cx="6" cy="7" r="1"/><circle cx="2" cy="11" r="1"/><circle cx="6" cy="11" r="1"/></svg></button><button id="zoom-out" aria-label="Zoom out" title="Zoom out (Ctrl −)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg></button><button id="zoom-level" type="button"><span>Fit</span><svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 3l2.5 2.5L6.5 3"/></svg></button><button id="zoom-in" aria-label="Zoom in" title="Zoom in (Ctrl +)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button><span class="view-sep" aria-hidden="true"></span><button id="hand-tool" aria-label="Hand tool" aria-pressed="false" aria-disabled="false" title="Hand tool: drag to pan (H)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-4 0M14 10V4a2 2 0 0 0-4 0v2M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg></button><span id="view-layout" class="view-group" role="group" aria-label="Page layout" hidden><span class="view-sep" aria-hidden="true"></span><button id="view-single" aria-label="Single page" aria-pressed="true" title="Single page"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg></button><button id="view-spread" aria-label="Two pages" aria-pressed="false" title="Two-page spread (Ctrl 3)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg></button></span><span id="view-previews" class="view-group" hidden><span class="view-sep" aria-hidden="true"></span><button id="page-strip-toggle" aria-label="Page previews" aria-pressed="false" title="Page previews (Ctrl 4)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="10" rx="2"/><rect x="3" y="17" width="4.5" height="4" rx="1"/><rect x="9.75" y="17" width="4.5" height="4" rx="1"/><rect x="16.5" y="17" width="4.5" height="4" rx="1"/></svg></button></span>
@@ -139,6 +143,7 @@ const activePane = () => focused.pane;
 const isSplit = () => sides.length > 1;
 /** What the reader tells agents (`hmb events`): while the user has Agent control on, what they select, read and send goes to the local control socket and nowhere else. */
 let agentControl = false;
+let controlStatus: { enabled: boolean; running: boolean } = { enabled: false, running: false };
 const agentEvents = createAgentEvents(event => void native('control_event', { event }).catch(() => undefined), () => desktop && agentControl);
 /** The agents connected to the control socket (`hmb agents`) and what they just did; the app keeps the registry, the reader receives every change. */
 const agentFeed = createAgentFeed();
@@ -157,10 +162,11 @@ function syncPresenceMount() {
   }
 }
 function setControlState(status: { enabled: boolean; running: boolean } | null) {
-  if (status) settingsSheet.showControl(status);
+  if (status) { controlStatus = status; settingsSheet.showControl(status); }
   agentControl = Boolean(status?.enabled);
   if (!agentControl) agentEvents.reset();
   syncPresenceMount();
+  onboarding?.refresh();
 }
 const selectionOf = (side: Side): SelectionInfo | undefined => {
   const tab = side.shown;
@@ -288,7 +294,7 @@ document.addEventListener('pointerdown', down => {
   window.addEventListener('pointermove', move, true); window.addEventListener('pointerup', end, true); window.addEventListener('pointercancel', end, true);
 }, true);
 function fail(error: unknown) { notify(error instanceof Error ? error.message : String(error)); }
-function updateWindow(next: WindowState) { windowState = next; settingsSheet.showWindow(next); rail.setWindow(next); $<HTMLButtonElement>('caption-maximize').disabled = next.locked; }
+function updateWindow(next: WindowState) { windowState = next; settingsSheet.showWindow(next); rail.setWindow(next); $<HTMLButtonElement>('caption-maximize').disabled = next.locked; onboarding?.refresh(); }
 function showPosition(p: Position, save = true) {
   const pane = activePane();
   pane.position = p;
@@ -590,7 +596,7 @@ document.querySelectorAll<HTMLDialogElement>('dialog.drop').forEach(dialog => di
 }));
 // The icon rail is the library's door at 720 px and up (the toolbar button is for compact windows).
 const rail = createIconRail($('library-rail'), {
-  home: () => selectTab(undefined),
+  home: () => { closeOnboarding(); selectTab(undefined); },
   view: view => library.showView(view),
   add: anchor => library.openAddMenu(anchor),
   settings: () => settingsSheet.open(),
@@ -605,7 +611,7 @@ const library = createLibrary($('library-root'), {
   openBackground: doc => openInBackground(doc),
   openSplit: (doc, axis) => openInSplit(doc, axis),
   splitReason: (doc, axis) => openSplitReason(doc.path, axis),
-  changed: (next, progress) => { homeLibrary = next; homeProgress = { ...progress }; if ($('empty').classList.contains('is-home')) paintHome(); },
+  changed: (next, progress) => { homeLibrary = next; homeProgress = { ...progress }; if ($('empty').classList.contains('is-home')) paintHome(); onboarding?.refresh(); },
   progressChanged: progress => { homeProgress = { ...progress }; if ($('empty').classList.contains('is-home')) paintHome(); },
   settle: () => activePane().flush(),
   sideChanged: showSide,
@@ -615,9 +621,78 @@ const library = createLibrary($('library-root'), {
   pageChanged: place => retargetLibraryTab(place),
 });
 $('library-toggle').onclick = () => library.toggle();
+let onboardingDone = false, hadLibraryAtLaunch = false, skippedIntoFile = false;
+function hideSetupNotice() { $('setup-notice').hidden = true; }
+function maybeShowSetupNotice(openedDocumentOnLaunch: boolean) {
+  if (shouldShowSetupNotice({ completed: onboardingDone, noticeDismissed: readSetupNoticeDismissed(), hasLibraryOrRecents: hadLibraryAtLaunch, openedDocumentOnLaunch })) {
+    $('setup-notice').hidden = false;
+  }
+}
+const onboarding = createOnboarding($('onboarding'), {
+  desktop,
+  getLibrary: () => homeLibrary,
+  indexFolder: async () => {
+    const next = await indexFolder();
+    homeLibrary = next;
+    await library.refresh().catch(fail);
+    return homeLibrary;
+  },
+  addFiles: () => openFile(),
+  getControl: () => controlStatus,
+  setControl: async enabled => {
+    if (!desktop) return null;
+    const status = await native<{ enabled: boolean; running: boolean; transport: string }>('set_control_enabled', { enabled });
+    setControlState(status);
+    return status;
+  },
+  getAgentSetup: () => getAgentSetupStatus(),
+  installCli: () => installHmbCli(),
+  installSkill: agentId => installAgentSkill(agentId),
+  getWindow: () => windowState,
+  setPin: async enabled => {
+    if (!desktop) return;
+    updateWindow(await native('set_pin', { enabled }));
+  },
+  setPreset: async preset => {
+    if (!desktop) return;
+    updateWindow(await native('set_preset', { preset }));
+  },
+  getSide: () => library.side(),
+  setSide: side => library.setSide(side),
+  openSampleBrief: () => openSampleBrief(),
+  onFinish: () => {
+    workspace.classList.remove('is-onboarding');
+    onboardingDone = true;
+    hideSetupNotice();
+    void setOnboardingCompleted(true);
+    if (!focused.shown) paintHome();
+  },
+  notify,
+});
+function openOnboarding(step: OnboardingStep = 'library') {
+  hideSetupNotice();
+  workspace.classList.add('is-onboarding');
+  onboarding.open(step);
+}
+function closeOnboarding() {
+  if (!onboarding.isOpen()) return;
+  onboarding.close();
+  workspace.classList.remove('is-onboarding');
+}
+async function openSampleBrief() {
+  const path = `${BRIEF_PREFIX}${SAMPLE_BRIEF_ID}`;
+  const existing = known(path);
+  await load(
+    () => Promise.resolve({ id: path, path, name: SAMPLE_BRIEF_TITLE, format: 'md', bytes: new TextEncoder().encode(SAMPLE_BRIEF_MARKDOWN) }),
+    SAMPLE_BRIEF_TITLE,
+    { target: existing, brief: true, ephemeral: true, reload: Boolean(existing?.reader) },
+  );
+}
+$('setup-notice-open').onclick = () => openOnboarding('library');
+$('setup-notice-dismiss').onclick = () => { writeSetupNoticeDismissed(true); hideSetupNotice(); };
 showSide(library.side());
 /** The side is one preference: the rail's tooltips and context menu, and Settings › Library, follow it. */
-function showSide(side: 'left' | 'right') { rail.setSide(side); settingsSheet.showSide(side); }
+function showSide(side: 'left' | 'right') { rail.setSide(side); settingsSheet.showSide(side); onboarding?.refresh(); }
 const knownTitle = (item: { path: string; format: string }) => item.format.toLowerCase() === 'epub' ? homeThumbs.epub(item.path)?.title?.trim() || undefined : undefined;
 
 /**
@@ -740,6 +815,7 @@ async function command(id: string) {
   else if (id === 'library-board') openLibraryTab();
   else if (id === 'library-side') library.setSide(library.side() === 'left' ? 'right' : 'left');
   else if (id === 'find') findBar.open();
+  else if (id === 'setup') openOnboarding('library');
   else if (id === 'assistant') assistant.openSettings();
   else if (id === 'send-to-agent') sendSelection();
   else if (id === 'send-area-to-agent') sendArea();
@@ -848,6 +924,7 @@ async function load(open: () => Promise<Opened | null>, label = 'document', { ta
     if (held && focused !== held) { activateSide(held); (keep?.isConnected ? keep : held.pane.host)?.focus(); }
     if (!tab.brief) void fileStamp(tab.path).then(stamp => { if (stamp) tab.diskStamp = stamp; });
     if (doc.warning) notify(doc.warning);
+    if (!reload && skippedIntoFile) { skippedIntoFile = false; maybeShowSetupNotice(true); }
     if (!tab.ephemeral) {
       if (tab.format === 'epub') void homeThumbs.loadEpub(tab.path, () => Boolean(known(tab.path))).then(() => paintTabs());
       if (desktop) homeRecents = (await state()).recents; // The store moves the opened document to the front.
@@ -915,6 +992,7 @@ function hibernateExcess() {
 
 /** Shows `next` (or Home, for none) in the focused side: the one place the working copy changes hands. */
 function show(next: Tab | undefined, refreshed = false) {
+  closeOnboarding();
   const side = focused, pane = side.pane;
   if (side.shown === next && !refreshed && !cover) return;
   clearCover();
@@ -962,6 +1040,9 @@ function paintNoDocument() {
 
 /** Reopens a tab that holds nothing: its place was saved when it hibernated (or by the last session), and the page comes back there. */
 function reopen(tab: Tab) {
+  if (tab.path === `${BRIEF_PREFIX}${SAMPLE_BRIEF_ID}`) {
+    return load(() => Promise.resolve({ id: tab.path, path: tab.path, name: SAMPLE_BRIEF_TITLE, format: 'md', bytes: new TextEncoder().encode(SAMPLE_BRIEF_MARKDOWN) }), SAMPLE_BRIEF_TITLE, { target: tab, brief: true, ephemeral: true });
+  }
   if (tab.brief && desktop) return load(() => readBriefDocument(tab.path), tab.name, { target: tab, brief: true, ephemeral: true });
   return load(() => openLibraryDocument(tab.path), tab.name, { target: tab, ephemeral: tab.ephemeral });
 }
@@ -1413,6 +1494,7 @@ function selectTabNumber(digit: number) { const tab = focused.tabs.byNumber(digi
 /** Shows a tab, or Home for none. A tab with no page yet starts opening; opening something else meanwhile is given up. While split, a tab of either side
  *  returns the split as it was (leaving Home or the Library page) and makes its side the focused one; Home and the Library tab cover the split. */
 function selectTab(path: string | undefined) {
+  closeOnboarding();
   if (isSplit() && (path === undefined || path === LIBRARY_PATH)) { showCover(path === undefined ? 'home' : 'library'); return; }
   const side = path === undefined ? focused : holder(path), tab = path === undefined ? undefined : side?.tabs.find(path);
   if (path !== undefined && !tab) return;
@@ -1647,6 +1729,7 @@ window.addEventListener('blur', () => setTimeout(() => { const side = isSplit() 
 
 /** While split, Home or the Library page takes the whole reading area; the panes, and what they show, stay as they were. */
 function showCover(kind: 'home' | 'library') {
+  closeOnboarding();
   if (cover === kind || (kind === 'library' && !libraryTab)) return;
   if (focused.pane.cancelPending) cancelOpen();
   cover = kind;
@@ -2030,6 +2113,7 @@ function openMany(items: readonly Opener[], at?: number, side?: Side): Promise<v
 }
 /** Files the OS asked to open (a second instance, the command line, macOS open events): each in a new tab, in order. */
 function openRequested(paths: readonly string[]) {
+  if (paths.length) maybeShowSetupNotice(true);
   void openMany(paths.map(path => ({ path, open: () => chooseDocument(path), label: baseName(path) })));
 }
 
@@ -2082,7 +2166,13 @@ async function touch(tab: Tab) {
   } catch (error) { fail(error); }
 }
 function openFile() { if (desktop) void openTab(undefined, () => chooseDocument(), undefined); else $<HTMLInputElement>('file-input').click(); }
-$('empty-open').onclick = () => openFile();
+function bindWelcomeButtons() {
+  const primary = document.getElementById('empty-open');
+  if (primary) primary.onclick = () => openOnboarding('library');
+  const secondary = document.getElementById('empty-skip-open');
+  if (secondary) secondary.onclick = () => { skippedIntoFile = true; openFile(); };
+}
+bindWelcomeButtons();
 $<HTMLInputElement>('file-input').onchange = event => { const input = event.target as HTMLInputElement; if (input.files?.[0]) { const file = input.files[0]; void openTab(undefined, () => browserFile(file), file.name); } input.value = ''; };
 /** Gives up the pending open; every tab stays as it was. */
 function cancelOpen() { activePane().cancelLoad(); $<HTMLDialogElement>('password').close(); $('loading').hidden = true; syncPageStrip(); paintTabState(); }
@@ -2208,6 +2298,7 @@ document.addEventListener('keydown', event => {
   const target = event.composedPath()[0], { reader, host } = activePane();
   // Escape closes the find bar from anywhere except its own field, which handles it itself.
   if (event.key === 'Escape' && assistant.isOpen()) { event.preventDefault(); assistant.close(); return; }
+  if (event.key === 'Escape' && onboarding.isOpen()) { event.preventDefault(); onboarding.escape(); return; }
   if (event.key === 'Escape' && findBar.isOpen() && target !== findBar.element.querySelector('#find-query')) {
     event.preventDefault(); findBar.close(); host?.focus(); return;
   }
@@ -2258,7 +2349,7 @@ function paintHome() {
   assignShelfSlots(homeLibrary.collections);
   const recents = lastOpened();
   if (!recents.length && !homeLibrary.documents.length) {
-    if (empty.classList.contains('is-home')) { closeHome(); empty.classList.remove('is-home'); empty.innerHTML = splashHtml; $('empty-open').onclick = () => openFile(); }
+    if (empty.classList.contains('is-home')) { closeHome(); empty.classList.remove('is-home'); empty.innerHTML = splashHtml; bindWelcomeButtons(); }
     return;
   }
   const sections = homeSections({ recents, documents: homeLibrary.documents, titleOf: knownTitle, progress: homeProgress });
@@ -2280,6 +2371,7 @@ function paintHome() {
   }, () => generation === homePicture);
 }
 onAppearanceChange(next => {
+  onboarding.refresh('appearance');
   const home = $('empty');
   if (!home.classList.contains('is-home')) return;
   repaintCovers(home, scheme());
@@ -2288,9 +2380,11 @@ onAppearanceChange(next => {
 });
 async function initialize() {
   const saved = await state(); updateWindow(saved.window); if (saved.warning) notify(saved.warning);
+  onboardingDone = Boolean(saved.onboardingCompleted);
   homeRecents = saved.recents;
   await library.refresh().catch(fail);
   homeLibrary = await getLibrary().catch(() => emptyLibrary());
+  hadLibraryAtLaunch = homeRecents.length > 0 || homeLibrary.documents.length > 0;
   paintHome();
   for (const entry of saved.tabs.tabs) focused.tabs.open({ ...entry, options: { ...defaultOptions }, hand: false, scanNoticeShown: false });
   library.restoreScope(known(LIBRARY_PATH)?.scope);
@@ -2311,6 +2405,7 @@ async function initialize() {
     await listen<unknown>('control-agent-action', event => agentFeed.agentAction(event.payload));
     await listen<{ id: string; method: string; params: unknown }>('control-request', event => {
       const { id, method, params } = event.payload;
+      if (method === 'open_file' || method === 'show_brief') maybeShowSetupNotice(true);
       void handleControlRequest(controlHost, method, params).then(
         result => native('control_reply', { id, ok: true, result, error: null }),
         error => native('control_reply', { id, ok: false, result: null, error: error instanceof Error ? error.message : String(error) }),
