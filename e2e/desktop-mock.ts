@@ -59,6 +59,7 @@ export async function mockDesktop(page: Page, { control = null, session = null, 
     const mcpJson = JSON.stringify({ mcpServers: { 'hold-my-brief': { command: 'hmb', args: ['mcp'] } } }, null, 2);
     const agentStatus = () => ({
       cliInstalled: onboarding.cliInstalled,
+      cliOnPath: onboarding.cliInstalled,
       cliPath: onboarding.cliInstalled ? '/Users/tester/.local/bin/hmb' : null,
       bundledCliPath: '/Applications/Hold My Brief.app/Contents/MacOS/hmb',
       canInstallCli: !onboarding.cliInstalled,
@@ -66,8 +67,8 @@ export async function mockDesktop(page: Page, { control = null, session = null, 
       agents: [
         { id: 'claude-code', name: 'Claude Code', detail: onboarding.installedSkills.includes('claude-code') ? '~/.claude/skills/hold-my-brief/SKILL.md' : '~/.claude/skills/', detected: true, status: onboarding.installedSkills.includes('claude-code') ? 'linked' : 'installable', actionLabel: onboarding.installedSkills.includes('claude-code') ? 'Skill linked' : 'Install skill' },
         { id: 'codex-omp', name: 'Codex / omp', detail: onboarding.installedSkills.includes('codex-omp') ? '~/.agents/skills/hold-my-brief/SKILL.md' : '~/.agents/skills/', detected: true, status: onboarding.installedSkills.includes('codex-omp') ? 'linked' : 'installable', actionLabel: onboarding.installedSkills.includes('codex-omp') ? 'Skill linked' : 'Install skill' },
-        { id: 't3-code', name: 'T3 Code', detail: 'hmb on PATH', detected: onboarding.cliInstalled, status: onboarding.cliInstalled ? 'ready' : 'mcp', actionLabel: onboarding.cliInstalled ? 'Ready' : 'Copy MCP JSON' },
-        { id: 'cursor', name: 'Cursor / MCP', detail: 'hmb mcp (5 tools)', detected: false, status: 'mcp', actionLabel: 'Copy MCP JSON' },
+        { id: 't3-code', name: 'T3 Code', detail: onboarding.cliInstalled ? 'hmb on PATH' : 'Needs hmb on PATH', detected: onboarding.cliInstalled, status: onboarding.cliInstalled ? 'ready' : 'mcp', actionLabel: onboarding.cliInstalled ? 'Ready' : 'Copy MCP JSON' },
+        { id: 'cursor', name: 'Cursor / MCP', detail: 'hmb mcp (7 tools)', detected: false, status: 'mcp', actionLabel: 'Copy MCP JSON' },
       ],
     });
     let callbackId = 0, ready = false;

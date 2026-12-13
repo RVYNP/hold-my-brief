@@ -7,13 +7,7 @@ import type { Library } from './catalog-types';
 import {
   ONBOARDING_STEPS,
   browserAgentStatus,
-  readAgentPreferences,
-  readIntakeEnabled,
   summarizeLibrary,
-  writeAgentPreferences,
-  writeIntakeEnabled,
-  type AgentArrival,
-  type AgentPlace,
   type AgentSetupStatus,
   type OnboardingStep,
 } from './onboarding-state';
@@ -66,8 +60,6 @@ export function createOnboarding(root: HTMLElement, host: OnboardingHost): Onboa
   let step: OnboardingStep = 'library';
   let openState = false;
   let agentStatus: AgentSetupStatus = browserAgentStatus;
-  let agentPrefs = readAgentPreferences();
-  let intakeEnabled = readIntakeEnabled();
   let keptAppearance: Appearance = appearance();
   let busyAction = false;
   let copiedId: string | null = null;
@@ -246,41 +238,6 @@ export function createOnboarding(root: HTMLElement, host: OnboardingHost): Onboa
       top.append(prevSec);
     }
 
-    const intakeSec = document.createElement('div');
-    intakeSec.className = 'onboarding-section';
-    const intakeRow = document.createElement('div');
-    intakeRow.className = 'onboarding-row';
-    const lbl = document.createElement('span');
-    lbl.className = 'onboarding-label';
-    lbl.textContent = 'INTAKE';
-    const ctrl = document.createElement('div');
-    ctrl.className = 'onboarding-control';
-    const col = document.createElement('div');
-    col.className = 'onboarding-control-col';
-    const title = document.createElement('span');
-    title.className = 'onboarding-row-title';
-    title.textContent = 'Review new arrivals in Intake';
-    const sub = document.createElement('span');
-    sub.className = 'onboarding-subtext';
-    sub.textContent = 'Adds Hold My Brief to Open With only — never changes your default PDF app.';
-    col.append(title, sub);
-    const sw = document.createElement('button');
-    sw.type = 'button';
-    sw.className = 'settings-switch';
-    sw.setAttribute('role', 'switch');
-    sw.setAttribute('aria-checked', String(intakeEnabled));
-    sw.setAttribute('aria-label', 'Review new arrivals in Intake');
-    sw.innerHTML = '<span aria-hidden="true"></span>';
-    sw.onclick = () => {
-      intakeEnabled = !intakeEnabled;
-      writeIntakeEnabled(intakeEnabled);
-      sw.setAttribute('aria-checked', String(intakeEnabled));
-    };
-    ctrl.append(col, sw);
-    intakeRow.append(lbl, ctrl);
-    intakeSec.append(intakeRow);
-    top.append(intakeSec);
-
     const back = document.createElement('button');
     back.type = 'button';
     back.className = 'onboarding-ghost';
@@ -320,21 +277,32 @@ export function createOnboarding(root: HTMLElement, host: OnboardingHost): Onboa
     const sockRight = document.createElement('div');
     sockRight.className = 'onboarding-socket-right';
     if (host.desktop) {
-      if (agentStatus.cliInstalled) {
+      if (agentStatus.cliOnPath) {
         const st = document.createElement('span');
         st.className = control.enabled && control.running ? 'onboarding-status-ok' : 'onboarding-status-muted';
         st.textContent = control.enabled && control.running ? 'On PATH · Private socket ready' : control.enabled ? 'On PATH · Socket starting' : 'Socket off';
+        sockRight.append(st);
+      } else if (agentStatus.cliInstalled) {
+        const st = document.createElement('span');
+        st.className = 'onboarding-status-muted';
+        const where = agentStatus.cliPath ? `Installed (${agentStatus.cliPath})` : 'Installed';
+        st.textContent = control.enabled ? `${where} · Add to PATH` : 'Socket off';
         sockRight.append(st);
       } else if (agentStatus.canInstallCli) {
         const installCliBtn = document.createElement('button');
         installCliBtn.type = 'button';
         installCliBtn.className = 'onboarding-inline-btn';
-        installCliBtn.textContent = 'Install hmb to PATH';
+        installCliBtn.textContent = 'Install hmb CLI';
         installCliBtn.onclick = () => {
           installCliBtn.disabled = true;
           installCliBtn.textContent = 'Installing…';
           void host.installCli()
-            .then(status => { agentStatus = status; host.notify('Installed hmb to ~/.local/bin/hmb'); render(); })
+            .then(status => {
+              agentStatus = status;
+              const dest = status.cliPath ?? 'your user bin directory';
+              host.notify(status.cliOnPath ? `Installed hmb to ${dest}` : `Installed hmb to ${dest} — add its folder to PATH`);
+              render();
+            })
             .catch(err => host.notify(err instanceof Error ? err.message : String(err)))
             .finally(() => { if (openState && step === 'agents') render(); });
         };
@@ -425,65 +393,8 @@ export function createOnboarding(root: HTMLElement, host: OnboardingHost): Onboa
     detSec.append(detRow);
     top.append(detSec);
 
-    // Arrival cue + Your place (exact bare word-choices from Settings)
     const presSec = document.createElement('div');
     presSec.className = 'onboarding-section';
-
-    const arrivalRow = document.createElement('div');
-    arrivalRow.className = 'onboarding-row';
-    const arrivalLbl = document.createElement('span');
-    arrivalLbl.className = 'onboarding-label';
-    arrivalLbl.id = 'onboarding-arrival-label';
-    arrivalLbl.textContent = 'ARRIVAL';
-    const arrivalChoices = document.createElement('div');
-    arrivalChoices.className = 'choices';
-    arrivalChoices.setAttribute('role', 'radiogroup');
-    arrivalChoices.setAttribute('aria-labelledby', arrivalLbl.id);
-    const arrivals: [AgentArrival, string][] = [['edge', 'Edge glow'], ['spotlight', 'Spotlight'], ['icon', 'Icon only']];
-    for (const [id, label] of arrivals) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.setAttribute('role', 'radio');
-      btn.dataset.arrival = id;
-      btn.textContent = label;
-      btn.onclick = () => {
-        agentPrefs = { ...agentPrefs, arrival: id };
-        writeAgentPreferences(agentPrefs);
-        check(arrivalChoices, item => item.dataset.arrival === agentPrefs.arrival);
-      };
-      arrivalChoices.append(btn);
-    }
-    radioGroup(arrivalChoices, true);
-    check(arrivalChoices, item => item.dataset.arrival === agentPrefs.arrival);
-    arrivalRow.append(arrivalLbl, arrivalChoices);
-
-    const placeRow = document.createElement('div');
-    placeRow.className = 'onboarding-row';
-    const placeLbl = document.createElement('span');
-    placeLbl.className = 'onboarding-label';
-    placeLbl.id = 'onboarding-place-label';
-    placeLbl.textContent = 'YOUR PLACE';
-    const placeChoices = document.createElement('div');
-    placeChoices.className = 'choices';
-    placeChoices.setAttribute('role', 'radiogroup');
-    placeChoices.setAttribute('aria-labelledby', placeLbl.id);
-    const places: [AgentPlace, string][] = [['move', 'Move, offer Back'], ['ask', 'Ask first']];
-    for (const [id, label] of places) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.setAttribute('role', 'radio');
-      btn.dataset.place = id;
-      btn.textContent = label;
-      btn.onclick = () => {
-        agentPrefs = { ...agentPrefs, place: id };
-        writeAgentPreferences(agentPrefs);
-        check(placeChoices, item => item.dataset.place === agentPrefs.place);
-      };
-      placeChoices.append(btn);
-    }
-    radioGroup(placeChoices, true);
-    check(placeChoices, item => item.dataset.place === agentPrefs.place);
-    placeRow.append(placeLbl, placeChoices);
 
     const tipRow = document.createElement('div');
     tipRow.className = 'onboarding-tip-row';
@@ -497,7 +408,7 @@ export function createOnboarding(root: HTMLElement, host: OnboardingHost): Onboa
     testBtn.onclick = () => { finish('complete'); void host.openSampleBrief(); };
     tipRow.append(tip, testBtn);
 
-    presSec.append(arrivalRow, placeRow, tipRow);
+    presSec.append(tipRow);
     top.append(presSec);
 
     const back = document.createElement('button');

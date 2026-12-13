@@ -27,6 +27,7 @@ pub struct AgentEntry {
 #[serde(rename_all = "camelCase")]
 pub struct AgentSetupStatus {
     pub cli_installed: bool,
+    pub cli_on_path: bool,
     pub cli_path: Option<String>,
     pub bundled_cli_path: Option<String>,
     pub can_install_cli: bool,
@@ -126,9 +127,12 @@ pub fn inspect_agent_setup(
     bundled_cli: Option<&Path>,
 ) -> AgentSetupStatus {
     let bin = cli_binary_name();
-    let user_bin = default_user_bin_dir(home).join(bin);
-    let cli_path = find_on_path(bin, path_dirs).or_else(|| user_bin.is_file().then_some(user_bin));
-    let cli_installed = cli_path.is_some();
+    let user_bin_dir = default_user_bin_dir(home);
+    let user_bin = user_bin_dir.join(bin);
+    let path_cli = find_on_path(bin, path_dirs);
+    let cli_on_path = path_cli.is_some();
+    let installed_cli = path_cli.or_else(|| user_bin.is_file().then_some(user_bin));
+    let cli_installed = installed_cli.is_some();
     let bundled_cli_path = bundled_cli
         .filter(|p| p.is_file())
         .map(|p| p.to_string_lossy().into_owned());
@@ -176,23 +180,31 @@ pub fn inspect_agent_setup(
         AgentEntry {
             id: "t3-code".into(),
             name: "T3 Code".into(),
-            detail: if cli_installed { "hmb on PATH" } else { "Needs hmb on PATH" }.into(),
+            detail: if cli_on_path {
+                "hmb on PATH".into()
+            } else if cli_installed {
+                format!("Installed to {} — add it to PATH", display_home_path(home, &user_bin_dir))
+            } else {
+                "Needs hmb on PATH".into()
+            },
             detected: t3_detected,
-            status: if cli_installed { "ready" } else { "mcp" }.into(),
-            action_label: if cli_installed { "Ready" } else { "Copy MCP JSON" }.into(),
+            status: if cli_on_path { "ready" } else { "mcp" }.into(),
+            action_label: if cli_on_path { "Ready" } else { "Copy MCP JSON" }.into(),
         },
         AgentEntry {
             id: "cursor".into(),
             name: "Cursor / MCP".into(),
-            detail: "hmb mcp (5 tools)".into(),
+            detail: "hmb mcp (7 tools)".into(),
             detected: cursor_detected,
             status: "mcp".into(),
             action_label: "Copy MCP JSON".into(),
         },
     ];
 
-    let mcp_command = if cli_installed {
+    let mcp_command = if cli_on_path {
         "hmb".to_string()
+    } else if let Some(installed) = &installed_cli {
+        installed.to_string_lossy().into_owned()
     } else if let Some(bundled) = &bundled_cli_path {
         bundled.clone()
     } else {
@@ -201,7 +213,8 @@ pub fn inspect_agent_setup(
 
     AgentSetupStatus {
         cli_installed,
-        cli_path: cli_path.map(|p| display_home_path(home, &p)),
+        cli_on_path,
+        cli_path: installed_cli.map(|p| display_home_path(home, &p)),
         bundled_cli_path,
         can_install_cli,
         mcp_json: mcp_config_json(&mcp_command),
@@ -223,9 +236,7 @@ pub fn install_cli_into(bin_dir: &Path, bundled_cli: &Path) -> Result<PathBuf, S
             fs::remove_file(&target)
                 .map_err(|e| format!("Could not replace existing symlink {}: {e}", target.display()))?;
         } else {
-            // Only replace a regular file if it is already inside our own bin dir.
-            fs::remove_file(&target)
-                .map_err(|e| format!("Could not replace {}: {e}", target.display()))?;
+            return Err(format!("Refusing to overwrite existing file at {}", target.display()));
         }
     }
     #[cfg(unix)]
@@ -301,18 +312,38 @@ mod tests {
         assert!(claude.detected);
         assert_eq!(claude.status, "installable");
 
-        install_cli_into(&bin, &bundled).unwrap();
+        let installed_target = install_cli_into(&bin, &bundled).unwrap();
         install_skill_for(&home, "claude-code").unwrap();
         install_skill_for(&home, "codex-omp").unwrap();
 
+        // Installed in user bin dir, but NOT on PATH: MCP JSON must use the absolute path and T3 is not "ready".
+        let off_path = inspect_agent_setup(&home, &[], Some(&bundled));
+        assert!(off_path.cli_installed);
+        assert!(!off_path.cli_on_path);
+        assert!(off_path.mcp_json.contains(&installed_target.to_string_lossy().replace('\\', "\\\\")));
+        assert_ne!(off_path.agents.iter().find(|a| a.id == "t3-code").unwrap().status, "ready");
+
+        // On PATH: MCP JSON uses "hmb" and T3 is "ready".
         let after = inspect_agent_setup(&home, &[bin.clone()], Some(&bundled));
         assert!(after.cli_installed);
+        assert!(after.cli_on_path);
         assert!(after.mcp_json.contains("\"hmb\""));
         assert_eq!(after.agents.iter().find(|a| a.id == "claude-code").unwrap().status, "linked");
         assert_eq!(after.agents.iter().find(|a| a.id == "codex-omp").unwrap().status, "linked");
         assert_eq!(after.agents.iter().find(|a| a.id == "t3-code").unwrap().status, "ready");
         assert!(home.join(".claude/skills/hold-my-brief/SKILL.md").is_file());
         assert!(home.join(".agents/skills/hold-my-brief/SKILL.md").is_file());
+    }
+
+    #[test]
+    fn refuses_to_overwrite_existing_regular_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("bin");
+        let bundled = dir.path().join(cli_binary_name());
+        fs::create_dir_all(&bin).unwrap();
+        fs::write(&bundled, b"new").unwrap();
+        fs::write(bin.join(cli_binary_name()), b"existing").unwrap();
+        assert!(install_cli_into(&bin, &bundled).is_err());
     }
 
     #[test]

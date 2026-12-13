@@ -1,8 +1,6 @@
 import type { Library, LibraryDocument } from './catalog-types';
 
 export type OnboardingStep = 'library' | 'agents' | 'look';
-export type AgentArrival = 'edge' | 'spotlight' | 'icon';
-export type AgentPlace = 'move' | 'ask';
 
 export type AgentEntry = {
   id: string;
@@ -15,16 +13,12 @@ export type AgentEntry = {
 
 export type AgentSetupStatus = {
   cliInstalled: boolean;
+  cliOnPath: boolean;
   cliPath: string | null;
   bundledCliPath: string | null;
   canInstallCli: boolean;
   mcpJson: string;
   agents: AgentEntry[];
-};
-
-export type AgentPreferences = {
-  arrival: AgentArrival;
-  place: AgentPlace;
 };
 
 export type FolderSummary = {
@@ -51,10 +45,6 @@ export const ONBOARDING_STEPS: readonly { id: OnboardingStep; label: string }[] 
 
 const doneKey = 'hold-my-brief:onboarding-done';
 const noticeKey = 'hold-my-brief:setup-notice-dismissed';
-const prefsKey = 'hold-my-brief:agent-preferences';
-const intakeKey = 'hold-my-brief:intake-enabled';
-
-export const defaultAgentPreferences: AgentPreferences = { arrival: 'edge', place: 'move' };
 
 export function readOnboardingDone(): boolean {
   try { return localStorage.getItem(doneKey) === 'true'; } catch { return false; }
@@ -70,29 +60,6 @@ export function readSetupNoticeDismissed(): boolean {
 
 export function writeSetupNoticeDismissed(dismissed: boolean): void {
   try { localStorage.setItem(noticeKey, dismissed ? 'true' : 'false'); } catch { /* Optional preference. */ }
-}
-
-export function readIntakeEnabled(): boolean {
-  try { return localStorage.getItem(intakeKey) !== 'false'; } catch { return true; }
-}
-
-export function writeIntakeEnabled(enabled: boolean): void {
-  try { localStorage.setItem(intakeKey, enabled ? 'true' : 'false'); } catch { /* Optional preference. */ }
-}
-
-export function readAgentPreferences(): AgentPreferences {
-  try {
-    const raw = JSON.parse(localStorage.getItem(prefsKey) ?? 'null') as Partial<AgentPreferences> | null;
-    const arrival: AgentArrival = raw?.arrival === 'spotlight' || raw?.arrival === 'icon' ? raw.arrival : 'edge';
-    const place: AgentPlace = raw?.place === 'ask' ? 'ask' : 'move';
-    return { arrival, place };
-  } catch {
-    return { ...defaultAgentPreferences };
-  }
-}
-
-export function writeAgentPreferences(next: AgentPreferences): void {
-  try { localStorage.setItem(prefsKey, JSON.stringify(next)); } catch { /* Optional preference. */ }
 }
 
 /** Entry B: show the quiet non-blocking setup notice only when a first-time user lands directly on a document/brief. */
@@ -154,6 +121,7 @@ export function summarizeLibrary(library: Library): LibraryOverview {
 /** Fallback agent status for the browser preview (when native detection is unavailable). */
 export const browserAgentStatus: AgentSetupStatus = {
   cliInstalled: false,
+  cliOnPath: false,
   cliPath: null,
   bundledCliPath: null,
   canInstallCli: false,
@@ -161,8 +129,8 @@ export const browserAgentStatus: AgentSetupStatus = {
   agents: [
     { id: 'claude-code', name: 'Claude Code', detail: '~/.claude/skills/', detected: false, status: 'installable', actionLabel: 'Install skill' },
     { id: 'codex-omp', name: 'Codex / omp', detail: '~/.agents/skills/', detected: false, status: 'installable', actionLabel: 'Install skill' },
-    { id: 't3-code', name: 'T3 Code', detail: 'hmb on PATH', detected: false, status: 'mcp', actionLabel: 'Copy MCP JSON' },
-    { id: 'cursor', name: 'Cursor / MCP', detail: 'hmb mcp (5 tools)', detected: false, status: 'mcp', actionLabel: 'Copy MCP JSON' },
+    { id: 't3-code', name: 'T3 Code', detail: 'Needs hmb on PATH', detected: false, status: 'mcp', actionLabel: 'Copy MCP JSON' },
+    { id: 'cursor', name: 'Cursor / MCP', detail: 'hmb mcp (7 tools)', detected: false, status: 'mcp', actionLabel: 'Copy MCP JSON' },
   ],
 };
 

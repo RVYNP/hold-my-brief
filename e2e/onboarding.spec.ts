@@ -19,21 +19,11 @@ test('fresh launch welcome leads through the 3-step onboarding flow and opens a 
   await expect(guide.getByRole('heading', { name: 'Your library' })).toBeVisible();
   await expect(guide.locator('.onboarding-tab')).toHaveText(['Library', 'Agents', 'Look']);
   await expect(guide.locator('.onboarding-counter')).toHaveText('1 / 3');
-  const intakeSwitch = guide.getByRole('switch', { name: 'Review new arrivals in Intake' });
-  await expect(intakeSwitch).toHaveAttribute('aria-checked', 'true');
-  await intakeSwitch.click();
-  await expect(intakeSwitch).toHaveAttribute('aria-checked', 'false');
 
   // Step 2: Local agents (no Built-in Assistant step)
   await guide.getByRole('button', { name: 'Continue →' }).click();
   await expect(guide.getByRole('heading', { name: 'Local agents' })).toBeVisible();
   await expect(guide.locator('.onboarding-counter')).toHaveText('2 / 3');
-  const spotlight = guide.getByRole('radiogroup', { name: 'ARRIVAL' }).getByRole('radio', { name: 'Spotlight' });
-  await spotlight.click();
-  await expect(spotlight).toHaveAttribute('aria-checked', 'true');
-  const askFirst = guide.getByRole('radiogroup', { name: 'YOUR PLACE' }).getByRole('radio', { name: 'Ask first' });
-  await askFirst.click();
-  await expect(askFirst).toHaveAttribute('aria-checked', 'true');
 
   // Step 3: Look & window posture
   await guide.getByRole('button', { name: 'Continue →' }).click();
@@ -67,8 +57,8 @@ test('desktop onboarding installs hmb CLI, links agent skills, toggles posture, 
   const guide = page.locator('#onboarding');
   await guide.locator('.onboarding-tab[data-step="agents"]').click();
 
-  await expect(guide.getByRole('button', { name: 'Install hmb to PATH' })).toBeVisible();
-  await guide.getByRole('button', { name: 'Install hmb to PATH' }).click();
+  await expect(guide.getByRole('button', { name: 'Install hmb CLI' })).toBeVisible();
+  await guide.getByRole('button', { name: 'Install hmb CLI' }).click();
   await expect(guide).toContainText('On PATH · Private socket ready');
 
   const installButtons = guide.getByRole('button', { name: 'Install skill' });
