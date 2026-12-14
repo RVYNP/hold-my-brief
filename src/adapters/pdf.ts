@@ -12,6 +12,7 @@ import { clampZoom, DEFAULT_LIMITS, type ZoomLimits } from '../zoom';
 import { canvasPng, planArea, type AreaCapture, type Box } from '../area';
 import { ocrPdfPage, putDocIndex, putDocSheet, readDocSheet } from '../bridge';
 import { drawCoordinateGrid, extractPdfPageBlocks, renderPdfContactSheet, warmOpenPdfIndex, type DocIndex } from '../doc-index';
+import { BACKGROUND_OCR_CONCURRENCY, OcrQueue } from '../ocr-queue';
 
 GlobalWorkerOptions.workerSrc = workerURL;
 /** Bound on decoded page bitmaps kept for instant page turns (bytes of canvas backing store). */
@@ -83,7 +84,7 @@ export class PdfAdapter implements ReaderAdapter {
   private explicitEnd = false;
   private sourcePath?: string;
   private cachedIndex: DocIndex | null = null;
-  private ocrInFlight = new Set<number>();
+  private ocrQueue = new OcrQueue<TextBlock[]>(BACKGROUND_OCR_CONCURRENCY);
   private onScroll = () => { if (!this.host.hasAttribute('aria-busy')) {
     if (this.host.scrollTop < this.host.scrollHeight - this.host.clientHeight - 2) this.explicitEnd = false;
     this.report();
@@ -304,34 +305,35 @@ export class PdfAdapter implements ReaderAdapter {
     this.warmVisiblePagesOcr(numbers);
   }
 
-  /** Quietly OCRs newly shown scanned pages in the background so `point --match` / `read --boxes` hit cache immediately. */
+  /** Merges OCR blocks into the in-memory text/index caches and persists them to disk. */
+  private storeOcrBlocks(path: string, page: number, ocrBlocks: TextBlock[]) {
+    if (this.disposed || !ocrBlocks.length || !this.doc) return;
+    if (!this.cachedIndex) this.cachedIndex = { v: 1, numPages: this.doc.numPages, pages: [] };
+    const entry = { page, imageOnly: false, blocks: ocrBlocks };
+    const idx = this.cachedIndex.pages.findIndex(x => x.page === page);
+    if (idx >= 0) this.cachedIndex.pages[idx] = entry;
+    else this.cachedIndex.pages.push(entry);
+    this.textCache.set(page, ocrBlocks.map(b => b.text).join(' '));
+    void putDocIndex(path, JSON.stringify(this.cachedIndex));
+  }
+
+  /** Quietly OCRs newly shown scanned pages in the background (capped concurrency) so `point --match` / `read --boxes` hit cache immediately. */
   private warmVisiblePagesOcr(numbers: number[]) {
     const path = this.sourcePath;
     if (!path || this.disposed || !this.doc) return;
     for (const p of numbers) {
-      if (this.ocrInFlight.has(p)) continue;
+      if (this.ocrQueue.has(p)) continue;
       const cached = this.cachedIndex?.pages.find(x => x.page === p);
       if (cached && (!cached.imageOnly || cached.blocks.length > 0)) continue;
-      this.ocrInFlight.add(p);
-      void (async () => {
-        try {
-          const nativeText = await this.pageText(p);
-          if (this.disposed || nativeText.trim().length > 0) return;
-          const ocrBlocks = await ocrPdfPage(path, p);
-          if (this.disposed || !ocrBlocks.length || !this.doc) return;
-          if (!this.cachedIndex) this.cachedIndex = { v: 1, numPages: this.doc.numPages, pages: [] };
-          const entry = { page: p, imageOnly: false, blocks: ocrBlocks };
-          const idx = this.cachedIndex.pages.findIndex(x => x.page === p);
-          if (idx >= 0) this.cachedIndex.pages[idx] = entry;
-          else this.cachedIndex.pages.push(entry);
-          this.textCache.set(p, ocrBlocks.map(b => b.text).join(' '));
-          void putDocIndex(path, JSON.stringify(this.cachedIndex));
-        } catch {
-          // Best-effort background OCR
-        } finally {
-          this.ocrInFlight.delete(p);
-        }
-      })();
+      void this.ocrQueue.enqueue(p, async () => {
+        const nativeText = await this.pageText(p);
+        if (this.disposed || nativeText.trim().length > 0) return [];
+        const ocrBlocks = await ocrPdfPage(path, p);
+        this.storeOcrBlocks(path, p, ocrBlocks);
+        return ocrBlocks;
+      }, 'background').catch(() => {
+        // Best-effort background OCR
+      });
     }
   }
 
@@ -556,16 +558,14 @@ export class PdfAdapter implements ReaderAdapter {
 
     // Layer 3: scanned/image-only page — run native Apple Vision OCR and merge back into Layer 1 disk cache
     if (rot % 360 === 0 && this.sourcePath) {
-      const ocrBlocks = await ocrPdfPage(this.sourcePath, target);
+      const path = this.sourcePath;
+      const ocrBlocks = await this.ocrQueue.enqueue(target, async () => {
+        const blocks = await ocrPdfPage(path, target);
+        this.storeOcrBlocks(path, target, blocks);
+        return blocks;
+      }, 'urgent') ?? [];
+      if (this.disposed) throw new Error('The PDF is no longer open.');
       if (ocrBlocks.length > 0) {
-        if (!this.cachedIndex) {
-          this.cachedIndex = { v: 1, numPages: doc.numPages, pages: [] };
-        }
-        const entry = { page: target, imageOnly: false, blocks: ocrBlocks };
-        const existingIdx = this.cachedIndex.pages.findIndex(p => p.page === target);
-        if (existingIdx >= 0) this.cachedIndex.pages[existingIdx] = entry;
-        else this.cachedIndex.pages.push(entry);
-        void putDocIndex(this.sourcePath, JSON.stringify(this.cachedIndex));
         return { label, page: target, imageOnly: false, ocr: true, blocks: ocrBlocks };
       }
     }
@@ -756,7 +756,7 @@ export class PdfAdapter implements ReaderAdapter {
     return this.fitHeight(bases, this.shownSpread === 'active', fit) / (CSS_UNITS * this.referenceOf(bases));
   }
   destroy() {
-    this.disposed = true; ++this.generation; for (const task of this.tasks) task.cancel(); for (const job of this.thumbRunning) job.task?.cancel(); for (const job of this.thumbQueue.splice(0)) job.resolve(undefined); for (const layer of this.layers) layer.cancel(); this.observer?.disconnect(); clearTimeout(this.resizeTimer);
+    this.disposed = true; ++this.generation; this.ocrQueue.cancel(); for (const task of this.tasks) task.cancel(); for (const job of this.thumbRunning) job.task?.cancel(); for (const job of this.thumbQueue.splice(0)) job.resolve(undefined); for (const layer of this.layers) layer.cancel(); this.observer?.disconnect(); clearTimeout(this.resizeTimer);
     this.host?.removeEventListener('scroll', this.onScroll); this.host?.classList.remove('pdf-reader');
     this.prefetchAbort?.abort(); this.pageCache.clear(); this.previews = undefined; this.previewCache.clear();
     void this.loading?.destroy(); this.surface = undefined; this.doc = undefined; this.currentPages = [];

@@ -225,4 +225,131 @@ mod tests {
         assert_eq!(blocks[1].text, "Every Stratos mode revealed!");
         assert_eq!(blocks[2].text, "STRATOS IN ARCADE MODE");
     }
+
+    #[cfg(target_os = "macos")]
+    fn build_test_pdf(
+        media_box: [i32; 4],
+        crop_box: Option<[i32; 4]>,
+        rotate: Option<i32>,
+        stream: &str,
+    ) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(b"%PDF-1.4\n");
+        let mut offsets = vec![0usize];
+
+        let mut push_obj = |body: &str| {
+            offsets.push(out.len());
+            let id = offsets.len() - 1;
+            out.extend_from_slice(format!("{id} 0 obj\n{body}\nendobj\n").as_bytes());
+        };
+
+        push_obj("<< /Type /Catalog /Pages 2 0 R >>");
+        push_obj("<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+
+        let mut page_dict = format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [{} {} {} {}]",
+            media_box[0], media_box[1], media_box[2], media_box[3]
+        );
+        if let Some(cb) = crop_box {
+            page_dict.push_str(&format!(" /CropBox [{} {} {} {}]", cb[0], cb[1], cb[2], cb[3]));
+        }
+        if let Some(rot) = rotate {
+            page_dict.push_str(&format!(" /Rotate {rot}"));
+        }
+        page_dict.push_str(" /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>");
+        push_obj(&page_dict);
+
+        push_obj("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+        push_obj(&format!(
+            "<< /Length {} >>\nstream\n{}\nendstream",
+            stream.len(),
+            stream
+        ));
+
+        let xref_offset = out.len();
+        out.extend_from_slice(format!("xref\n0 {}\n", offsets.len()).as_bytes());
+        out.extend_from_slice(b"0000000000 65535 f \n");
+        for off in &offsets[1..] {
+            out.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
+        }
+        out.extend_from_slice(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n",
+                offsets.len()
+            )
+            .as_bytes(),
+        );
+        out
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn ocr_respects_shifted_crop_box() {
+        // MediaBox 600x800, CropBox is top-right 400x400 quadrant [200 400 600 800].
+        // "OUTSIDE" sits outside the CropBox and must be clipped; "CROPPED" sits near
+        // the top-left of the CropBox (u=30/400=0.075, top≈0.135).
+        let stream = "\
+            BT /F1 36 Tf 1 0 0 1 40 100 Tm (OUTSIDE) Tj ET\n\
+            BT /F1 36 Tf 1 0 0 1 230 720 Tm (CROPPED) Tj ET\n";
+        let pdf = build_test_pdf([0, 0, 600, 800], Some([200, 400, 600, 800]), None, stream);
+        let tmp = tempfile::Builder::new().suffix(".pdf").tempfile().expect("temp pdf");
+        std::fs::write(tmp.path(), pdf).expect("write pdf");
+
+        let blocks = run_ocr_pdf_page(tmp.path(), 1).expect("ocr cropbox pdf");
+        assert!(
+            !blocks.iter().any(|b| b.text.to_uppercase().contains("OUTSIDE")),
+            "text outside CropBox should be clipped, got: {blocks:?}"
+        );
+        let cropped = blocks
+            .iter()
+            .find(|b| b.text.to_uppercase().contains("CROPPED"))
+            .unwrap_or_else(|| panic!("expected CROPPED in OCR blocks, got: {blocks:?}"));
+        let [x, y, w, h] = cropped.rect;
+        assert!(x < 0.20, "expected x near left of CropBox (<0.20), got {x} ({cropped:?})");
+        assert!(y < 0.30, "expected y near top of CropBox (<0.30), got {y} ({cropped:?})");
+        assert!(w > h, "expected horizontal text box, got {cropped:?}");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn ocr_respects_rotate_90_180_and_270_with_crop_box() {
+        // 1) /Rotate 90: MediaBox 400x600 -> displayed 600x400.
+        // Text drawn rotated 90° CCW at (80, 60) maps to display top-left (60, 320).
+        let stream_90 = "BT /F1 36 Tf 0 1 -1 0 80 60 Tm (ROTATE90) Tj ET\n";
+        let pdf_90 = build_test_pdf([0, 0, 400, 600], None, Some(90), stream_90);
+        let tmp_90 = tempfile::Builder::new().suffix(".pdf").tempfile().expect("temp pdf");
+        std::fs::write(tmp_90.path(), pdf_90).expect("write pdf");
+        let blocks_90 = run_ocr_pdf_page(tmp_90.path(), 1).expect("ocr rotate 90");
+        let b90 = blocks_90
+            .iter()
+            .find(|b| b.text.to_uppercase().contains("ROTATE90"))
+            .unwrap_or_else(|| panic!("expected ROTATE90 in OCR blocks, got: {blocks_90:?}"));
+        assert!(b90.rect[0] < 0.25 && b90.rect[1] < 0.30 && b90.rect[2] > b90.rect[3], "bad rotate 90 box: {b90:?}");
+
+        // 2) /Rotate 180: MediaBox 600x400 -> displayed 600x400.
+        // Text drawn upside-down at (540, 80) maps to display top-left (60, 320).
+        let stream_180 = "BT /F1 36 Tf -1 0 0 -1 540 80 Tm (ROTATE180) Tj ET\n";
+        let pdf_180 = build_test_pdf([0, 0, 600, 400], None, Some(180), stream_180);
+        let tmp_180 = tempfile::Builder::new().suffix(".pdf").tempfile().expect("temp pdf");
+        std::fs::write(tmp_180.path(), pdf_180).expect("write pdf");
+        let blocks_180 = run_ocr_pdf_page(tmp_180.path(), 1).expect("ocr rotate 180");
+        let b180 = blocks_180
+            .iter()
+            .find(|b| b.text.to_uppercase().contains("ROTATE180"))
+            .unwrap_or_else(|| panic!("expected ROTATE180 in OCR blocks, got: {blocks_180:?}"));
+        assert!(b180.rect[0] < 0.25 && b180.rect[1] < 0.30 && b180.rect[2] > b180.rect[3], "bad rotate 180 box: {b180:?}");
+
+        // 3) /Rotate 270 + shifted /CropBox [100 100 500 700] -> displayed 600x400.
+        // Text drawn at (420, 640) maps to display top-left (60, 320).
+        let stream_270 = "BT /F1 36 Tf 0 -1 1 0 420 640 Tm (CROP270) Tj ET\n";
+        let pdf_270 = build_test_pdf([0, 0, 600, 800], Some([100, 100, 500, 700]), Some(270), stream_270);
+        let tmp_270 = tempfile::Builder::new().suffix(".pdf").tempfile().expect("temp pdf");
+        std::fs::write(tmp_270.path(), pdf_270).expect("write pdf");
+        let blocks_270 = run_ocr_pdf_page(tmp_270.path(), 1).expect("ocr rotate 270");
+        let b270 = blocks_270
+            .iter()
+            .find(|b| b.text.to_uppercase().contains("CROP270"))
+            .unwrap_or_else(|| panic!("expected CROP270 in OCR blocks, got: {blocks_270:?}"));
+        assert!(b270.rect[0] < 0.25 && b270.rect[1] < 0.30 && b270.rect[2] > b270.rect[3], "bad rotate 270 box: {b270:?}");
+    }
 }

@@ -71,16 +71,36 @@ Agent[hmb CLI] --NDJSON--> Socket(Local Socket) -> App[Hold My Brief]
 ```
 EOF
 
-# 5. Read what the user is looking at (or just their highlighted text)
+# 5. Read what the user is looking at (or structured PDF blocks with bounding boxes)
 hmb read --limit 4000
 hmb read --selection
+hmb read --boxes --page 14 --json
 
-# 6. Navigate, search, theme, or clean up
-hmb goto 42
+# 6. Render a PDF page or contact sheet for vision reading, and highlight regions or phrases live
+hmb view --page 14 --grid --json
+hmb view --sheet 1 9 --path spec.pdf --json
+hmb point --match "token refresh" --note "Check expiry"
+hmb point --box 0.12,0.34,0.45,0.06 --page 14 --note "Key figure"
+hmb point --clear
+
+# 7. Navigate, search, theme, or clean up
+hmb goto 42 --path spec.pdf
 hmb find "architecture" --show
 hmb cmd --theme graphite --mode dark --pin
 hmb close --briefs
 ```
+
+### Reading, viewing, pointing, and navigating
+
+- **`hmb read [--boxes] [--page N] [--limit N] [--selection] [--pane ID] [--json]`:** Reads plain text from the active viewport (default limit 8,000 characters, clamped 100–24,000) or just the user's highlighted text (`--selection`). Passing `--boxes` on a PDF returns structured text blocks for the current page (or `--page N`) with normalized `0..1` `[x, y, w, h]` bounding boxes: `{ path, title, format, label, page, imageOnly, ocr?, blocks }`. On macOS, scanned/image-only pages automatically fall back to on-device Apple Vision OCR (returned with `"ocr": true` and cached locally).
+- **`hmb view [--page N | --sheet START [COUNT]] [--path FILE] [--expect FILE] [--pane ID] [--max-edge N] [--grid] [--json]`:** Renders a PDF page, image, or numbered multi-page contact sheet (`--sheet START [COUNT]`, 2–12 pages, default 9) to a local JPEG file under `<app cache dir>/doc-index/views/` (newest 24 kept) and returns `{ path, title, label, image, width, height, pages?, grid? }`. Pass `--max-edge N` (480–1600 px, default 1280) for single-page renders, or `--grid` to draw a faint `0.1`–`0.9` coordinate ruler for estimating boxes. Contiguous unrotated contact sheets are cached on disk and served directly from Rust without a webview round-trip (unless `--grid` is set).
+- **`hmb point [--box X,Y,W,H | --boxes JSON | --block IDX | --match TEXT | --match-all TEXT] [--page N] [--path FILE] [--expect FILE] [--note TEXT] [--add] [--pane ID]`:** Jumps to text or a region and highlights it live with the agent's marker and optional `--note` callout; `hmb point --clear` removes active highlights (`{ "cleared": true }`).
+  - `--match TEXT` finds, jumps to, and highlights a phrase in one call across PDFs (including scanned PDFs via macOS Apple Vision OCR), Markdown, TXT, and EPUB, using case-, whitespace-, and punctuation-tolerant matching (refined to a tight DOM `Range` box on native PDF text layers, Markdown, TXT, and EPUB). When `--page` is omitted on a PDF and the current page has no match, it searches the whole document.
+  - `--match-all TEXT` highlights every matching block on the page (up to 12).
+  - `--box X,Y,W,H` highlights a normalized `0..1` rectangle (repeatable for multiple boxes); `--boxes JSON` accepts a batch JSON array (up to 16 items) of `[x, y, w, h]` or `{ "box": [x, y, w, h], "note"?: "...", "page"?: N }`; `--block IDX` targets a 0-based block index from `hmb read --boxes`.
+  - `--add` keeps existing highlights instead of replacing them. Returns `{ position, box, boxes?, count?, page?, block?, matchedText?, added?, note?, path, title }`.
+- **`hmb goto <target> [--heading TEXT] [--path FILE] [--expect FILE] [--pane ID]`:** Jumps to a page number, source line, percentage, or `--heading` in the active pane (or `--pane`).
+- **`--path FILE` and `--expect FILE`:** Supported on `goto`, `view`, and `point`. `--path` accepts a file path or library id and opens or switches to that document first if it is not already shown; `--expect` fails instead of acting if a different document is active.
 
 ## Wait for the user
 
@@ -213,7 +233,7 @@ either yet.
 
 ## Compact MCP server (`hmb mcp`)
 
-For MCP-only clients, point your client at `hmb mcp` (stdio). It exposes only **5 coarse tools** (`hmb_brief`, `hmb_show`, `hmb_status`, `hmb_read`, `hmb_events`) to keep prompt token overhead minimal. `hmb_events` takes `since`, `wait` (seconds, at most 30) and `types`, and returns the same `{ "events": [...], "next": N }` reply as `hmb events --json`; the MCP server answers one request at a time, so a waiting `hmb_events` call holds the others until it returns.
+For MCP-only clients, point your client at `hmb mcp` (stdio). It exposes **7 coarse tools** (`hmb_brief`, `hmb_show`, `hmb_status`, `hmb_read`, `hmb_events`, `hmb_view`, `hmb_point`) to keep prompt token overhead minimal. `hmb_view` renders a PDF page, image, or 2–12 page contact sheet to a local JPEG (with optional `grid: true` ruler), and `hmb_point` jumps to and highlights a phrase (`match` / `matchAll`), block index (`block`), or normalized region (`box` / `boxes`, or `clear: true`). `hmb_events` takes `since`, `wait` (seconds, at most 30) and `types`, and returns the same `{ "events": [...], "next": N }` reply as `hmb events --json`; the MCP server answers one request at a time, so a waiting `hmb_events` call holds the others until it returns.
 
 ```json
 {

@@ -1,7 +1,7 @@
 #import <Foundation/Foundation.h>
-#import <PDFKit/PDFKit.h>
 #import <Vision/Vision.h>
 #import <CoreGraphics/CoreGraphics.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -9,6 +9,16 @@ static double hmb_round3(double v) {
     if (v < 0.0) v = 0.0;
     if (v > 1.0) v = 1.0;
     return floor(v * 1000.0 + 0.5) / 1000.0;
+}
+
+static CGRect hmb_visible_box(CGPDFPageRef page) {
+    CGRect mediaBox = CGRectStandardize(CGPDFPageGetBoxRect(page, kCGPDFMediaBox));
+    CGRect cropBox = CGRectStandardize(CGPDFPageGetBoxRect(page, kCGPDFCropBox));
+    CGRect visible = CGRectIntersection(mediaBox, cropBox);
+    if (CGRectIsNull(visible) || CGRectIsEmpty(visible)) {
+        return mediaBox;
+    }
+    return visible;
 }
 
 char *hmb_ocr_pdf_page(const char *pdf_path, int page_num) {
@@ -19,24 +29,42 @@ char *hmb_ocr_pdf_page(const char *pdf_path, int page_num) {
         NSString *pathStr = [NSString stringWithUTF8String:pdf_path];
         if (!pathStr) return NULL;
         NSURL *url = [NSURL fileURLWithPath:pathStr];
-        PDFDocument *doc = [[PDFDocument alloc] initWithURL:url];
-        if (!doc) return NULL;
-        NSUInteger idx = (NSUInteger)(page_num - 1);
-        if (idx >= [doc pageCount]) return NULL;
-        PDFPage *page = [doc pageAtIndex:idx];
-        if (!page) return NULL;
+        CGPDFDocumentRef cgDoc = CGPDFDocumentCreateWithURL((__bridge CFURLRef)url);
+        if (!cgDoc) return NULL;
+        if ((size_t)page_num > CGPDFDocumentGetNumberOfPages(cgDoc)) {
+            CGPDFDocumentRelease(cgDoc);
+            return NULL;
+        }
+        CGPDFPageRef page = CGPDFDocumentGetPage(cgDoc, (size_t)page_num);
+        if (!page) {
+            CGPDFDocumentRelease(cgDoc);
+            return NULL;
+        }
 
-        CGRect bounds = [page boundsForBox:kPDFDisplayBoxMediaBox];
-        if (bounds.size.width <= 0 || bounds.size.height <= 0) return NULL;
+        CGRect visibleBox = hmb_visible_box(page);
+        if (visibleBox.size.width <= 0 || visibleBox.size.height <= 0) {
+            CGPDFDocumentRelease(cgDoc);
+            return NULL;
+        }
+
+        int rawRotation = CGPDFPageGetRotationAngle(page);
+        int rotation = ((rawRotation % 360) + 360) % 360;
+        rotation = ((rotation + 45) / 90 * 90) % 360;
+        BOOL quarterTurn = (rotation == 90 || rotation == 270);
+        CGFloat displayWidth = quarterTurn ? visibleBox.size.height : visibleBox.size.width;
+        CGFloat displayHeight = quarterTurn ? visibleBox.size.width : visibleBox.size.height;
 
         CGFloat maxEdge = 1600.0;
-        CGFloat longest = MAX(bounds.size.width, bounds.size.height);
+        CGFloat longest = MAX(displayWidth, displayHeight);
         CGFloat scale = MIN(2.0, maxEdge / longest);
-        size_t width = (size_t)MAX(1.0, round(bounds.size.width * scale));
-        size_t height = (size_t)MAX(1.0, round(bounds.size.height * scale));
+        size_t width = (size_t)MAX(1.0, round(displayWidth * scale));
+        size_t height = (size_t)MAX(1.0, round(displayHeight * scale));
 
         CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
-        if (!cs) return NULL;
+        if (!cs) {
+            CGPDFDocumentRelease(cgDoc);
+            return NULL;
+        }
         CGContextRef ctx = CGBitmapContextCreate(
             NULL,
             width,
@@ -47,13 +75,40 @@ char *hmb_ocr_pdf_page(const char *pdf_path, int page_num) {
             (CGBitmapInfo)kCGImageAlphaPremultipliedLast
         );
         CGColorSpaceRelease(cs);
-        if (!ctx) return NULL;
+        if (!ctx) {
+            CGPDFDocumentRelease(cgDoc);
+            return NULL;
+        }
 
         CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, 1.0);
         CGContextFillRect(ctx, CGRectMake(0, 0, width, height));
-        CGContextScaleCTM(ctx, scale, scale);
-        CGContextTranslateCTM(ctx, -bounds.origin.x, -bounds.origin.y);
-        [page drawWithBox:kPDFDisplayBoxMediaBox toContext:ctx];
+        CGContextSetShouldAntialias(ctx, true);
+        CGContextSetInterpolationQuality(ctx, kCGInterpolationHigh);
+
+        CGContextSaveGState(ctx);
+        CGContextScaleCTM(ctx, (CGFloat)width / displayWidth, (CGFloat)height / displayHeight);
+        switch (rotation) {
+            case 90:
+                CGContextTranslateCTM(ctx, 0.0, visibleBox.size.width);
+                CGContextRotateCTM(ctx, -M_PI_2);
+                break;
+            case 180:
+                CGContextTranslateCTM(ctx, visibleBox.size.width, visibleBox.size.height);
+                CGContextRotateCTM(ctx, M_PI);
+                break;
+            case 270:
+                CGContextTranslateCTM(ctx, visibleBox.size.height, 0.0);
+                CGContextRotateCTM(ctx, M_PI_2);
+                break;
+            default:
+                break;
+        }
+        CGContextTranslateCTM(ctx, -visibleBox.origin.x, -visibleBox.origin.y);
+        CGContextClipToRect(ctx, visibleBox);
+        CGContextDrawPDFPage(ctx, page);
+        CGContextRestoreGState(ctx);
+
+        CGPDFDocumentRelease(cgDoc);
 
         CGImageRef cgImage = CGBitmapContextCreateImage(ctx);
         CGContextRelease(ctx);
