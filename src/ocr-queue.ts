@@ -35,7 +35,7 @@ function createDeferred<T>(): Deferred<T> {
  *   shares the existing task instead of firing a duplicate OCR call.
  * - Prioritizes on-demand (`urgent`) requests ahead of queued `background` warm-ups
  *   (and promotes an already-queued background page if requested urgently).
- * - Supports tab-close / dispose cancellation (`cancel()`) and per-request `AbortSignal`.
+ * - Supports tab-close / dispose cancellation (`cancel()`).
  */
 export class OcrQueue<T> {
   private readonly limit: number;
@@ -66,9 +66,8 @@ export class OcrQueue<T> {
     page: number,
     run: () => Promise<T>,
     priority: OcrPriority = 'background',
-    signal?: AbortSignal,
   ): Promise<T | undefined> {
-    if (this.cancelled || signal?.aborted) {
+    if (this.cancelled) {
       return Promise.resolve(undefined);
     }
 
@@ -94,16 +93,6 @@ export class OcrQueue<T> {
       run,
       deferred: createDeferred<T>(),
     };
-
-    if (signal) {
-      signal.addEventListener('abort', () => {
-        const idx = this.queue.indexOf(job);
-        if (idx >= 0) {
-          this.queue.splice(idx, 1);
-          job.deferred.resolve(undefined);
-        }
-      }, { once: true });
-    }
 
     this.insert(job);
     this.pump();

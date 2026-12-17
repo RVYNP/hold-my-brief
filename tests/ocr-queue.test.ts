@@ -170,10 +170,9 @@ describe('OcrQueue', () => {
     expect(started).toEqual([1, 2]);
   });
 
-  it('supports per-request AbortSignal for queued tasks and recovers from task failures', async () => {
+  it('frees the slot of a failing task so the next queued page still runs', async () => {
     const queue = new OcrQueue<string>(1);
     const gate1 = deferred<string>();
-    const ac = new AbortController();
     const started: number[] = [];
 
     const p1 = queue.enqueue(1, async () => {
@@ -183,19 +182,13 @@ describe('OcrQueue', () => {
     const p2 = queue.enqueue(2, async () => {
       started.push(2);
       return 'two';
-    }, 'background', ac.signal);
-    const p3 = queue.enqueue(3, async () => {
-      started.push(3);
-      return 'three';
     }, 'background');
 
-    ac.abort();
-    expect(await p2).toBeUndefined();
+    expect(started).toEqual([1]);
 
-    // Even if page 1 fails, page 3 must still run and complete
     gate1.reject(new Error('boom'));
     await expect(p1).rejects.toThrow('boom');
-    expect(await p3).toBe('three');
-    expect(started).toEqual([1, 3]);
+    expect(await p2).toBe('two');
+    expect(started).toEqual([1, 2]);
   });
 });
