@@ -95,11 +95,9 @@ The library offers the same choices under **Choose collection and filters → Fi
 combined with the selected collection, search, availability, and colour. These are view filters, not
 conversions: PDFs stay PDFs, EPUBs stay EPUBs, and TXT identifies an actual plain-text file.
 
-A scanned PDF with no text layer shows its pages as images: text on those pages can't be selected
-or searched. Nothing is drawn over the page; the subtitle's tooltip says "Image-only page" while one
-is on screen, and the first time you drag to select on one, a notice explains why nothing is
-selected. Hold My Brief doesn't run OCR in
-this build, so run the PDF through an OCR tool first if you need its text. This is a known limit.
+### Scanned PDF OCR (macOS)
+
+On macOS, Hold My Brief runs on-device **Apple Vision** OCR in the background as you view scanned or image-only PDF pages (and on demand for agent commands). Recognized text and bounding boxes are cached locally in the app's cache folder without modifying the PDF or sending anything off your computer, making scanned pages searchable (**Ctrl+F** / **⌘F**) and highlightable by agents (`hmb point --match` / `hmb read --boxes`). Direct text drag-selection still relies on a PDF's native text layer: the subtitle's tooltip notes "Image-only page" while one is on screen, and you can use **Send area to agent** (⌘⇧A) to share a cropped region. On Windows, Linux, and the browser preview, built-in OCR is not yet available, so run scanned PDFs through an OCR tool first if you need their text.
 
 ## Panes
 
@@ -210,8 +208,16 @@ window. Escape closes it.
   and the picture is kept in the app's data folder (the newest 20, readable by you only) until Agent control is turned off.
 - **Appearance:** colour and text, below.
 - **Library:** the side the library docks on, **Left** or **Right** (see Document library).
-- **More:** **All commands…** (Ctrl+K), **AI assistant…** (desktop app), **Keyboard shortcuts**, **Clear recent files** and
+- **More:** **All commands…** (Ctrl+K), **AI assistant…** (desktop app), **Setup guide…**, **Keyboard shortcuts**, **Clear recent files** and
   **Delete saved reading data…**.
+
+### First-run setup & agent installer
+
+On first launch with an empty library, Hold My Brief opens on **Hand it over.** with **Set up Hold My Brief →** (or **Open a file right away** to skip straight to a file). If you launch directly into a document or brief before finishing setup, a quiet banner (*"New here? Connect folders & local agents."*) offers **Set up** or **×** to dismiss. You can reopen the three-step guide anytime from **Settings → More → Setup guide…** or by running **Setup guide…** in the command palette (**Ctrl+K** / **⌘K**).
+
+- **Library:** Choose folders to index in place (**Choose folder…**) — files are never copied or edited, and subfolders become shelves.
+- **Agents:** Toggle **Local CLI & agents** (`hmb`) on or off (the same switch as **Settings → Agent control**, which is on by default and closes the local socket immediately when turned off). In the desktop app, **Install hmb CLI** links the bundled `hmb` binary into `~/.local/bin/hmb` on macOS/Linux (or copies `hmb.exe` to `%LOCALAPPDATA%\Programs\Hold My Brief` on Windows) without overwriting an existing regular file. Under **Detected**, the guide detects **Claude Code**, **Codex / omp**, **T3 Code**, and **Cursor / MCP**: **Install skill** writes the bundled `SKILL.md` to `~/.claude/skills/hold-my-brief/SKILL.md` (Claude Code) or `~/.agents/skills/hold-my-brief/SKILL.md` (Codex / omp), and **Copy MCP JSON** copies the 7-tool `hmb mcp` config snippet. **Test brief ↗** opens an ephemeral **Welcome brief** to try the two-way loop.
+- **Look:** Pick **Mode**, **Theme** / **Glow**, **Window** size (**Compact 420 × 620** or **Reading 760 × 900**), **Keep on top**, and **Library** side, then **Try a sample brief** or **Open Home →**.
 
 ## Appearance
 
@@ -467,8 +473,8 @@ match is highlighted in the page and the reader scrolls to it. **Aa** matches ca
 the page and moves it down rather than covering it; the library panel docks beside the reading panel, so
 it never hides what you type.
 
-Search runs over each format's real text: the PDF text layer, EPUB chapter text, and Markdown or
-plain-text source. A scanned PDF that has no text layer says so rather than reporting no matches,
+Search runs over each format's real text: the PDF text layer (plus locally cached Apple Vision OCR text on macOS once scanned pages have been recognized), EPUB chapter text, and Markdown or
+plain-text source. A scanned PDF with no text layer and no OCR text says so rather than reporting no matches,
 and images have nothing to search. Markdown searches its source, so markup such as a URL or table
 pipe is findable too.
 
