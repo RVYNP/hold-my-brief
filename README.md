@@ -43,7 +43,15 @@ flowchart LR
 | **Floors** | Rules written as tests held through every change: AA contrast in every theme and an 11 px floor for interface text. Over 1,000 unit and browser tests run in [CI](.github/workflows/ci.yml). |
 | **Measure** | A [performance pass](docs/floating-reader-performance.md) halved the time to the first PDF page (248 → 128 ms) and made flipping through 120 pages 16× faster (2,000 → 122 ms). |
 | **Status** | A working release candidate, not a 1.0. On macOS, keep-on-top stacking, VoiceOver, the `.dmg` and first-open approval on a fresh account are still unverified; the [implementation status](docs/floating-reader-implementation.md) lists what is verified and what isn't. |
-| **Drift** | The requirements' document model was ["One reader window and one active document, plus recent files"](https://github.com/RVYNP/hold-my-brief/blob/main/docs/floating-reader-prd.md?plain=1#L22), proposed "to keep the initial product small". The agents never said no: tabs, a library, split panes, seventeen themes and an assistant followed. Since 17 November the loop takes fixes only ([#108](https://github.com/RVYNP/hold-my-brief/pull/108)), except agent control, which I exempted ([#122](https://github.com/RVYNP/hold-my-brief/pull/122)) and kept growing ([#149](https://github.com/RVYNP/hold-my-brief/pull/149), [#152](https://github.com/RVYNP/hold-my-brief/pull/152)). The redesign goes back toward the one window. |
+
+### Drift
+
+The requirements' document model was ["One reader window and one active document, plus recent files"](https://github.com/RVYNP/hold-my-brief/blob/main/docs/floating-reader-prd.md?plain=1#L22), proposed "to keep the initial product small". The agents never said no: tabs, a library, split panes, seventeen themes and an assistant followed. Since 17 November the loop takes fixes only ([#108](https://github.com/RVYNP/hold-my-brief/pull/108)), except agent control, which I exempted ([#122](https://github.com/RVYNP/hold-my-brief/pull/122)) and kept growing ([#149](https://github.com/RVYNP/hold-my-brief/pull/149), [#152](https://github.com/RVYNP/hold-my-brief/pull/152)). The redesign goes back toward the one window.
+
+<p align="center">
+  <img src="docs/media/drift.png" alt="In front, at actual size: Hold My Brief reading its own requirements, the Document model row outlined: “One reader window and one active document, plus recent files”, proposed to keep the initial product small. Behind it, the app as built: a library panel beside two documents in tabs, split into two panes" width="838">
+  <br><sub><b>Proposed, and built</b>: one window and one document, then a library, tabs and panes</sub>
+</p>
 
 **Agents made production nearly free. They didn't decide what to leave out.** That's still the job, and next time it's the part I do first.
 
@@ -142,10 +150,10 @@ Type is [Geist and Geist Serif](https://vercel.com/font) by Vercel and
 License 1.1 (`src/fonts/OFL-*.txt`).
 
 The pictures read public-domain documents: *The Half-Tone Process* (1895), a print manual scanned by the
-[Internet Archive](https://archive.org/details/halftoneprocessp00verf_0).
-No in-copyright scans are committed to this repository. The reader window is the app's own interface, captured 1:1 in WebKit on
-a Mac; the desk and editor around it are drawn, and the editor shows this repository's own `src/style.css`.
-`scripts/reshoot-media.mjs` retakes the picture.
+[Internet Archive](https://archive.org/details/halftoneprocessp00verf_0), Jane Austen's *Pride and Prejudice*, and this repository's own
+requirements. No in-copyright scans are committed to this repository. Every window is the app's own interface, captured in WebKit on
+a Mac; the desk and editor around the pinned window are drawn, and the editor shows this repository's own `src/style.css`.
+`scripts/reshoot-media.mjs` retakes both pictures.
 
 ## License
 

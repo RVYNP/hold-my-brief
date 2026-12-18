@@ -163,17 +163,22 @@ scope their tile selectors to `.library-documents`, rather than counting Home's 
 
 ## README media
 
-The README has one picture, `docs/media/pinned.png`: the compact window (420 × 620) at actual size, kept on top of a code
-editor on a Mac desktop. It is 838 px wide at 2×, the width of the README column on github.com, so the window shows there at
-its real size. The reader window is a capture of the current interface (light mode, Brief theme, the app's own macOS window
-controls); the desk and the editor are drawn, and the editor shows this repository's `src/style.css`.
+The README has two pictures, both 838 px wide at 2×, the width of the README column on github.com, so a window at 1:1 shows
+there at its real size. Every window is a capture of the current interface (light mode, Brief theme, the app's own macOS
+window controls).
+
+- `docs/media/pinned.png`: the compact window (420 × 620) at actual size, kept on top of a code editor on a Mac desktop. The
+  desk and the editor are drawn, and the editor shows this repository's `src/style.css`.
+- `docs/media/drift.png`: the compact window reading `docs/floating-reader-prd.md`, cut to its toolbar and the rows around
+  "Document model" (outlined), in front of the app as built: the PDF and the book in tabs, the book split off to the right,
+  the library panel open.
 
 Start the browser preview (`npm run dev`, port 1420) on a Mac, then pass a public-domain PDF with a text layer (pages without
-one are image-only, and the toolbar subtitle's tooltip says so). The README shows page 48 of the Internet Archive's
-*The Half-Tone Process* (1895).
+one are image-only, and the toolbar subtitle's tooltip says so) and a public-domain EPUB. The README shows page 48 of the
+Internet Archive's *The Half-Tone Process* (1895) and *Pride and Prejudice*.
 
 ```bash
-node scripts/reshoot-media.mjs halftoneprocessp00verf_0.pdf
+node scripts/reshoot-media.mjs halftoneprocessp00verf_0.pdf "Pride and Prejudice.epub"
 ```
 
 On macOS it renders in WebKit, the engine of the app's WKWebView, and the desk uses the system's fonts. Elsewhere it falls back
