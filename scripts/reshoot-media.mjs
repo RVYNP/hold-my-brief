@@ -3,7 +3,7 @@
 // Usage: node scripts/reshoot-media.mjs <page-document.pdf> <book.epub> [public-domain-image ...]
 //        (the optional images fill the library with real thumbnails; Haeckel's plates are what the README uses)
 //        The dev server must be running; the script reads its address from HMB_URL (default http://127.0.0.1:1420/).
-//        HMB_ONLY=tree,tabs reshoots just those stills (hero, home, tree, tabs, zoom, hand-tool, filmstrip, shelf, intake,
+//        HMB_ONLY=tree,tabs reshoots just those stills (hero, home, tree, tabs, split, brief, zoom, hand-tool, filmstrip, shelf, intake,
 //        appearance, themes, glow, desktop). Needs public/pdfjs, which `npm ci` creates (postinstall); without it JPX scans render blank.
 //        With sharp installed (`npm i --no-save sharp`) the PNGs written by the run are palette-quantised at the end, to about a third of their size.
 import { createRequire } from 'node:module';
@@ -115,10 +115,15 @@ async function setInfoRail(page, show) {
   await page.waitForTimeout(500);
 }
 
-/** Waits until every picture on screen has loaded (or been marked unavailable); a path shown twice (Home repeats cards) counts once. */
+/** Waits until every picture on screen has loaded (or been marked unavailable); a path shown twice (Home repeats cards) counts once.
+ *  Shelves below the window load lazily, so only pictures inside the window count. */
 const thumbnailsLoaded = (page, timeout = 30000) => page.waitForFunction(() => {
   const state = new Map();
-  for (const m of document.querySelectorAll('.library-tile-media[data-path]')) state.set(m.dataset.path, state.get(m.dataset.path) || m.classList.contains('is-loaded') || m.classList.contains('is-unavailable'));
+  for (const m of document.querySelectorAll('.library-tile-media[data-path]')) {
+    const box = m.getBoundingClientRect();
+    if (box.bottom <= 0 || box.top >= innerHeight || box.right <= 0 || box.left >= innerWidth) continue;
+    state.set(m.dataset.path, state.get(m.dataset.path) || m.classList.contains('is-loaded') || m.classList.contains('is-unavailable'));
+  }
   return state.size > 0 && [...state.values()].every(Boolean);
 }, null, { timeout }).then(() => page.waitForTimeout(600));
 
@@ -233,7 +238,7 @@ if (want('hero')) {
 
 // Home, the folder tree and the tabs: one session over the demo library. Home first (nothing open, the info rail away), then the
 // info rail's tree with a few folders opened, then documents opened from the tree into tabs.
-if (want('home', 'tree', 'tabs')) {
+if (want('home', 'tree', 'tabs', 'split')) {
   const { ctx, page } = await open(browser, { viewport: READING });
   await seedDemoLibrary(page);
   await setInfoRail(page, false);
@@ -241,7 +246,9 @@ if (want('home', 'tree', 'tabs')) {
   if (want('home')) { await shot(page, 'home.png'); console.log('home'); }
 
   const row = text => page.locator('#library-root .tree-row', { hasText: text }).first();
-  const openFolder = async text => { if (await row(text).getAttribute('aria-expanded') !== 'true') await row(text).locator('.tree-chevron').click(); };
+  // Favorites list documents above the folders, and a favorite source.pdf goes by its folder's name: only an expandable row is the folder.
+  const folderRow = text => page.locator('#library-root .tree-row[aria-expanded]', { hasText: text }).first();
+  const openFolder = async text => { if (await folderRow(text).getAttribute('aria-expanded') !== 'true') await folderRow(text).locator('.tree-chevron').click(); };
   await setInfoRail(page, true);
   for (const folder of ['Austen', 'Dickens', 'American', '01_plates', '02_half_tone']) await openFolder(folder);
   // Tabs, left to right: the book (at 40 %), a Markdown file, two plates, and the print manual last, so it is the one open.
@@ -258,12 +265,51 @@ if (want('home', 'tree', 'tabs')) {
   if (want('tree')) { await shot(page, 'tree.png'); console.log('tree'); }
   if (want('tabs')) {
     // The tab shot shows a plate, not the page the tree shot has open.
-    if (IMAGES.length) { await page.locator('#tab-list .tab', { hasText: basename(IMAGES[0]).slice(0, 14) }).click(); await page.waitForTimeout(1500); }
+    // Long tab titles are cut in the middle, so the tab is found by the end of its path.
+    if (IMAGES.length) { await page.locator(`#tab-list .tab[data-path$="/${basename(IMAGES[0])}"]`).click(); await page.waitForTimeout(1500); }
     await setInfoRail(page, false);
+    // Selecting a tab scrolls the strip to it; start the strip at its first tab so the row reads from the left.
+    await page.evaluate(() => { document.querySelector('#tab-list').scrollLeft = 0; });
     await shot(page, 'tabs.png');
     console.log('tabs');
   }
+  if (want('split')) {
+    // Split right: the book moves to a pane of its own beside the print manual, each pane with its own tabs. The Markdown file and the
+    // plates close first, so each pane's strip shows its one document.
+    await setInfoRail(page, false);
+    for (const name of ['Moby-Dick.md', ...IMAGES.slice(0, 2).map(image => basename(image))]) {
+      // Only the shown tab draws its ×; a middle click closes any tab.
+      await page.locator(`.tab[role=tab][data-path$="/${name}"]`).click({ button: 'middle' });
+      await page.waitForTimeout(500);
+    }
+    await page.locator('#tab-list .tab[data-path$="/Pride and Prejudice.epub"]').first().click();
+    await page.waitForTimeout(1500);
+    await page.keyboard.press('Control+Backslash');
+    await page.waitForTimeout(2500);
+    // Each pane has its own strip; the print manual stays in the first pane.
+    await page.locator('.tab[role=tab][data-path$="/source.pdf"]').first().click();
+    await page.waitForTimeout(1500);
+    await pdfDrawn(page);
+    await shot(page, 'split.png');
+    console.log('split');
+  }
   await ctx.close();
+}
+
+// Live brief: the sample brief the setup guide opens, the kind of page an agent pushes with `hmb brief`: Markdown, a flow diagram and metrics.
+if (want('brief')) {
+  const { ctx, page } = await open(browser, { viewport: { width: 720, height: 760 } });
+  await page.locator('#empty-open').click();
+  const guide = page.locator('#onboarding');
+  await guide.getByRole('button', { name: 'Continue →' }).click();
+  await guide.getByRole('button', { name: 'Continue →' }).click();
+  await guide.getByRole('button', { name: 'Try a sample brief' }).click();
+  await page.waitForSelector('#onboarding', { state: 'hidden' });
+  await setInfoRail(page, false);
+  await page.waitForTimeout(2500);
+  await shot(page, 'brief.png');
+  await ctx.close();
+  console.log('brief');
 }
 
 // Zoom: the zoom menu open over a PDF page, with the typed-percentage field and the fits.
@@ -369,6 +415,11 @@ if (want('shelf', 'intake')) {
   const book = join(dir, 'Pride and Prejudice.epub');
   copyFileSync(BOOK, book);
   const extras = { novels: [book], science: [pdf] };
+  // An empty library shows a welcome instead of the tree, so there is no COLLECTIONS caption to add from: one loose note comes first.
+  const notes = join(dir, 'Reading notes.md');
+  writeFileSync(notes, '# Reading notes\n\nPages to come back to, in no particular order.\n');
+  await addFiles([notes]);
+  await keepAll();
   await newCollection('classics');
   for (const [index, shelf] of Object.keys(works).entries()) {
     await newCollection(`${index + 1}-${shelf}`, 'Classics');
@@ -570,7 +621,9 @@ if (want('desktop')) {
   let sharp;
   try { sharp = require('sharp'); } catch { console.log('sharp is not installed: the PNGs are left as captured'); }
   if (sharp) {
-    for (const name of readdirSync(OUT).filter(file => file.endsWith('.png') && statSync(join(OUT, file)).mtimeMs >= STARTED)) {
+    // Not the glow sheet: 256 colours cannot hold its ten gradients and the white ground, so dithering spreads a pale blue over the
+    // white between cells, and without dithering the glows band.
+    for (const name of readdirSync(OUT).filter(file => file.endsWith('.png') && file !== 'glow.png' && statSync(join(OUT, file)).mtimeMs >= STARTED)) {
       const path = join(OUT, name);
       writeFileSync(path, await sharp(readFileSync(path)).png({ compressionLevel: 9, effort: 10, palette: true, quality: 92, colours: 256, dither: 0.8 }).toBuffer());
     }

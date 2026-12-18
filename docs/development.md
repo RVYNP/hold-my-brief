@@ -173,8 +173,11 @@ tooltip says so and a select-drag on one shows a notice, which would land in sho
 node scripts/reshoot-media.mjs halftoneprocessp00verf_0.pdf "Pride and Prejudice.epub" great-wave.jpg haeckel-medusae.jpg
 ```
 
-It writes every still the README uses: `hero.png`, `hand-tool.png`, `library.png`, `shelf.png`,
-`intake.png`, `appearance.png`, `themes.png` and `desktop.png`. The hero and the theme sheet are composed in the
+It writes every still the README uses: `hero.png`, `desktop.png`, `home.png`, `tabs.png`, `tree.png`, `split.png`,
+`brief.png`, `zoom.png`, `hand-tool.png`, `filmstrip.png`, `appearance.png`, `shelf.png`, `intake.png`, `themes.png`
+and `glow.png`. `HMB_ONLY=split,brief` reshoots just the ones named. The split still closes every tab but the book and
+the print manual, then splits the book off to the right; the live brief still is the sample brief the setup guide opens.
+The hero and the theme sheet are composed in the
 script: real window captures set in one row on white with 14 px gutters and square corners. The theme
 sheet reads the public-domain opening of *Pride and Prejudice*. The shelf still (`shelf.png`) is the
 Library tab at 1440 × 900 with a parent collection and three sub-collection shelves: the script writes

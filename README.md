@@ -56,7 +56,7 @@ where you stopped. PDF, EPUB, Markdown, text and images. Your files never leave 
       <h3>One tab per document</h3>
       Everything opens in its own tab. Switch with ⌘1–9 on a Mac or Alt+1–9 on Windows (9 is the last
       tab), close with ⌘W or Ctrl+W. Drop files on the window or the tab bar to open them as tabs. The toolbar shows only the
-      open documents; Home is the first icon of the rail.
+      open documents; Home is the first icon of the rail. Split the window into up to four panes, each with its own tabs.
     </td>
     <td valign="top">
       <h3>Your folders, as a tree</h3>
@@ -117,20 +117,30 @@ file in your library: **PDFs**, **EPUBs**, **Markdown**, **Text** and **Images**
 its original format.
 
 <p align="center">
-  <img src="docs/media/home.png" alt="The Home tab: Recently opened as two rows of cards with progress lines, then Continue reading with the half-tone manual, Pride and Prejudice and three generated covers, each showing its page or percentage" width="880">
+  <img src="docs/media/home.png" alt="Home, opened from the icon rail: one Recently opened card for the print manual at p. 48 / 146, then Continue reading with the manual, Pride and Prejudice and three generated covers, each showing its page or percentage, and the PDFs shelf below" width="880">
   <br><sub><b>Home</b>: what you looked at last, with how far you got</sub>
 </p>
 
 ## A closer look
 
 <p align="center">
-  <img src="docs/media/tabs.png" alt="Five tabs along the top, Home first, then Pride and Prejudice, Moby-Dick.md, two Haeckel plates (one open, with its zoom controls and an image navigation strip) and the print manual, named after its folder, 02_half_tone" width="880">
+  <img src="docs/media/tabs.png" alt="Five document tabs along the top, Pride and Prejudice, Moby-Dick.md, two Haeckel plates (one open, with its zoom controls and an image navigation strip) and the print manual, named after its folder, 02_half_tone; Home is the first icon of the rail on the left" width="880">
   <br><sub><b>Tabs</b>: one per document, ⌘1–9 or Alt+1–9 to switch, a drop opens a new one</sub>
 </p>
 
 <p align="center">
-  <img src="docs/media/tree.png" alt="The icon rail and the info rail's folder tree beside a PDF page: two watched folders (Classics and Print history) with nested subfolders, progress such as p. 48 / 146, 62 % and Finished at the right of each row, and the open document highlighted" width="880">
-  <br><sub><b>The folder tree</b>: your watched folders, how far you got in each file, the open one highlighted. Click opens or focuses a tab; ⌘-click or Ctrl-click opens it in the background</sub>
+  <img src="docs/media/tree.png" alt="The library panel beside a PDF page: favorites, two collections (Reference and Winter reading), then two watched folders (Classics and Print history) with nested subfolders, progress such as p. 48 / 146, 41 % and Finished at the right of each row, and the open document highlighted" width="880">
+  <br><sub><b>The folder tree</b>: favorites, collections and your watched folders, how far you got in each file, the open one highlighted. Click opens or focuses a tab; ⌘-click or Ctrl-click opens it in the background</sub>
+</p>
+
+<p align="center">
+  <img src="docs/media/split.png" alt="The window split in two: the print manual at page 48 in the left pane and Pride and Prejudice at 40 % in the right pane, each pane with its own tab row" width="880">
+  <br><sub><b>Split view</b>: up to four panes, each with its own tabs, page and zoom. Split right with ⌘\ or Ctrl+\, or from a tab's menu</sub>
+</p>
+
+<p align="center">
+  <img src="docs/media/brief.png" alt="A live brief named Welcome brief: a tip explaining that terminal agents push Markdown, charts, flow diagrams and SVGs with hmb brief, a flow diagram from Terminal / hmb over a local socket to Hold My Brief to Select or Box, and numbered steps for sending a selection or a boxed area back to an agent" width="720">
+  <br><sub><b>Live briefs</b>: what a coding agent pushes with <code>hmb brief</code>, updated in place without touching your library</sub>
 </p>
 
 <table>
@@ -140,12 +150,12 @@ its original format.
   </tr>
   <tr>
     <td align="center" valign="top"><img src="docs/media/filmstrip.png" alt="A PDF page above a strip of page previews, the current page, 48, ringed, and a card over the progress bar previewing page 110, a half-tone portrait"><br><sub><b>Page previews</b>: a filmstrip under the page, and a preview of wherever you point on the progress bar</sub></td>
-    <td align="center" valign="top"><img src="docs/media/appearance.png" alt="The Appearance panel on one page: seven theme discs in a row (Brief, Lilac, Birch, Graphite, Arctic, Blossom and Peony), ten glow discs (Aurora, Dusk, Nebula, Solar, Ember, Orchid, Glacier, Peach, Lagoon and Moss), a status line, accent swatches, page tones, a live text preview and the size, spacing and margin rows"><br><sub><b>Appearance</b>: hover to preview, click to keep</sub></td>
+    <td align="center" valign="top"><img src="docs/media/appearance.png" alt="Settings open over a book, at Appearance: System, Light and Dark, seven theme discs in a row (Brief, Lilac, Birch, Graphite, Arctic, Blossom and Peony), ten glow discs (Aurora, Dusk, Nebula, Solar, Ember, Orchid, Glacier, Peach, Lagoon and Moss), a status line, accent swatches, page tones, Home's background pattern and its strength, a live text preview and the size, spacing and margin rows"><br><sub><b>Appearance</b>, in Settings: hover to preview, click to keep</sub></td>
   </tr>
 </table>
 
 <p align="center">
-  <img src="docs/media/shelf.png" alt="The Library tab showing a Classics collection as three shelves, Novels, Poetry and Science, with generated dithered covers in one colour per shelf, Pride and Prejudice with its real cover and a print manual's first page" width="880">
+  <img src="docs/media/shelf.png" alt="The Library tab showing a Classics collection as three shelves, Novels, Poetry and Science, with generated dithered covers in one colour per shelf, Pride and Prejudice with its real cover and a print manual's first page; Pride and Prejudice is selected, with its cover, author, collection and colours in the details column" width="880">
   <br><sub><b>Shelves</b>, with a generated cover for every book that lacks one. The Library tab is a double-click away in the tree</sub>
 </p>
 
