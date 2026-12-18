@@ -17,7 +17,7 @@ Design, brief and direction: [Ruby Payton](https://rpayton.xyz). Code: AI coding
 - **Remembers your place.** Reopen a file next week, even renamed or moved, and you're on the same page.
 - **Reads what you read.** Faithful PDF pages, reflowing EPUB books, Markdown, text and images.
 
-It also grew a folder library, split panes, live briefs from coding agents ([`hmb`](docs/agent-control.md)) and an optional assistant; see [How it was made](#how-it-was-made).
+It also grew a folder library, split panes, live briefs from coding agents ([`hmb`](docs/agent-control.md), on by default, off in Settings › Agent control) and an optional assistant; see [How it was made](#how-it-was-made).
 
 ## How it was made
 
@@ -66,8 +66,8 @@ Get the newest version from the
 sign up for.
 
 > [!NOTE]
-> The latest release, 0.1.0 (4 November 2026), predates most of what is described here: tabs, the library, split panes
-> and agent control came after it. Until the next release, [build it yourself](#build-it-yourself) for the current app.
+> The latest release, 0.1.0 (4 November 2026), predates most of what is described here: tabs, Home, the folder tree and
+> shelves, split panes, the assistant and agent control came after it. Until the next release, [build it yourself](#build-it-yourself) for the current app.
 
 | Your computer | File to download |
 | --- | --- |
@@ -149,9 +149,9 @@ Type is [Geist and Geist Serif](https://vercel.com/font) by Vercel and
 [JetBrains Mono](https://www.jetbrains.com/lp/mono/) by JetBrains, bundled under the SIL Open Font
 License 1.1 (`src/fonts/OFL-*.txt`).
 
-The pictures read public-domain documents: *The Half-Tone Process* (1895), a print manual scanned by the
-[Internet Archive](https://archive.org/details/halftoneprocessp00verf_0), Jane Austen's *Pride and Prejudice*, and this repository's own
-requirements. No in-copyright scans are committed to this repository. Every window is the app's own interface, captured in WebKit on
+The pictures read two public-domain works, *The Half-Tone Process* (1895), a print manual scanned by the
+[Internet Archive](https://archive.org/details/halftoneprocessp00verf_0), and Jane Austen's *Pride and Prejudice*, and this
+repository's own requirements. No in-copyright scans are committed to this repository. Every window is the app's own interface, captured in WebKit on
 a Mac; the desk and editor around the pinned window are drawn, and the editor shows this repository's own `src/style.css`.
 `scripts/reshoot-media.mjs` retakes both pictures.
 

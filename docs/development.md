@@ -181,7 +181,8 @@ Internet Archive's *The Half-Tone Process* (1895) and *Pride and Prejudice*.
 node scripts/reshoot-media.mjs halftoneprocessp00verf_0.pdf "Pride and Prejudice.epub"
 ```
 
-On macOS it renders in WebKit, the engine of the app's WKWebView, and the desk uses the system's fonts. Elsewhere it falls back
+On macOS it renders in Playwright's WebKit (`npx playwright install webkit`), the engine of the app's WKWebView, and the desk uses
+the system's fonts. Elsewhere it falls back
 to Playwright's Chromium (`npx playwright install chromium`), which is fine for checking a change but should not be committed.
 
 The animated library demo (`library-resize.gif`) comes from
