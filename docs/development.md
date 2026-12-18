@@ -163,34 +163,21 @@ scope their tile selectors to `.library-documents`, rather than counting Home's 
 
 ## README media
 
-Every image in `docs/media/` is light mode, Brief theme, and comes from a script. Start the browser
-preview (`npm run dev`, port 1420), then pass a public-domain PDF and a public-domain EPUB book, and
-optionally some public-domain images to fill the library drawer's grid. Pick a PDF with a text layer:
-pages without one are image-only. They draw nothing over the page, but the toolbar subtitle's
-tooltip says so and a select-drag on one shows a notice, which would land in shots.
+The README has one picture, `docs/media/pinned.png`: the compact window (420 × 620) at actual size, kept on top of a code
+editor on a Mac desktop. It is 838 px wide at 2×, the width of the README column on github.com, so the window shows there at
+its real size. The reader window is a capture of the current interface (light mode, Brief theme, the app's own macOS window
+controls); the desk and the editor are drawn, and the editor shows this repository's `src/style.css`.
+
+Start the browser preview (`npm run dev`, port 1420) on a Mac, then pass a public-domain PDF with a text layer (pages without
+one are image-only, and the toolbar subtitle's tooltip says so). The README shows page 48 of the Internet Archive's
+*The Half-Tone Process* (1895).
 
 ```bash
-node scripts/reshoot-media.mjs halftoneprocessp00verf_0.pdf "Pride and Prejudice.epub" great-wave.jpg haeckel-medusae.jpg
+node scripts/reshoot-media.mjs halftoneprocessp00verf_0.pdf
 ```
 
-It writes every still the README uses: `hero.png`, `desktop.png`, `home.png`, `tabs.png`, `tree.png`, `split.png`,
-`brief.png`, `zoom.png`, `hand-tool.png`, `filmstrip.png`, `appearance.png`, `shelf.png`, `intake.png`, `themes.png`
-and `glow.png`. `HMB_ONLY=split,brief` reshoots just the ones named. The split still closes every tab but the book and
-the print manual, then splits the book off to the right; the live brief still is the sample brief the setup guide opens.
-The hero and the theme sheet are composed in the
-script: real window captures set in one row on white with 14 px gutters and square corners. The theme
-sheet reads the public-domain opening of *Pride and Prejudice*. The shelf still (`shelf.png`) is the
-Library tab at 1440 × 900 with a parent collection and three sub-collection shelves: the script writes
-small Markdown files named after public-domain works (*Moby-Dick*, *Middlemarch*, *Leaves of Grass*,
-*The Origin of Species* and others, each with its opening line) into a temporary folder, so they get
-generated covers, and adds your EPUB (a real cover) and PDF (its first page) to the shelves; the
-temporary folder is removed afterwards. The intake still (`intake.png`) is the sheet that opens when
-the first shelf's files arrive, shot before Keep all. The desktop scene (`desktop.png`) pins the reader over a
-cluttered desktop whose editor and browser windows show this repository's own `src/style.css` and
-user guide. Geist, Geist Serif and JetBrains Mono are bundled, so captures use the interface's real
-faces without installing anything.
-On macOS the scripts use the pinned Chrome for Testing build; elsewhere they fall back to
-Playwright's Chromium (`npx playwright install chromium`).
+On macOS it renders in WebKit, the engine of the app's WKWebView, and the desk uses the system's fonts. Elsewhere it falls back
+to Playwright's Chromium (`npx playwright install chromium`), which is fine for checking a change but should not be committed.
 
 The animated library demo (`library-resize.gif`) comes from
 `node scripts/record-library-demo.mjs halftoneprocessp00verf_0.pdf`. It drives the real interface
