@@ -1,7 +1,7 @@
 {
   "name": "hold-my-brief",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A compact, pinnable desktop reader for PDF, EPUB, Markdown, text and images",
   "license": "MIT",
   "type": "module",
