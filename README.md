@@ -28,7 +28,7 @@ flowchart LR
   B["Brief<br>(me)"] --> W[Work order]
   W --> P["Pull request<br>(agent)"]
   P --> R["Review + tests<br>(agent + CI, Windows and macOS)"]
-  R --> M["Merge<br>(loop, when every check is green)"]
+  R --> M["Merge<br>(loop, all checks green)"]
   M --> W
   classDef me fill:#fff,stroke:#1a1815,stroke-width:1.5px,color:#1a1815
   classDef step fill:#fff,stroke:#c9c4ba,color:#1a1815
