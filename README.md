@@ -65,14 +65,10 @@ Get the newest version from the
 [latest release](https://github.com/RVYNP/hold-my-brief/releases/latest). There's nothing to
 sign up for.
 
-> [!NOTE]
-> The latest release, 0.1.0 (4 November 2026), predates most of what is described here: tabs, Home, the folder tree and
-> shelves, split panes, the assistant and agent control came after it. Until the next release, [build it yourself](#build-it-yourself) for the current app.
-
 | Your computer | File to download |
 | --- | --- |
-| **Windows** (64-bit) | `Hold-My-Brief-0.1.0-windows-x64-setup.exe` installs it just for you, no administrator needed. Prefer not to install? Unzip `Hold-My-Brief-0.1.0-windows-x64-portable.zip` anywhere and run **Hold My Brief.exe**. |
-| **Mac** with Apple silicon (M1 or later) | `Hold-My-Brief-0.1.0-macos-arm64.dmg`. There's no version for Intel Macs yet. |
+| **Windows** (64-bit) | `Hold-My-Brief-0.2.0-windows-x64-setup.exe` installs it just for you, no administrator needed. Prefer not to install? Unzip `Hold-My-Brief-0.2.0-windows-x64-portable.zip` anywhere and run **Hold My Brief.exe**. |
+| **Mac** with Apple silicon (M1 or later) | `Hold-My-Brief-0.2.0-macos-arm64.dmg`. There's no version for Intel Macs yet. |
 
 The version number in each file name changes with every release.
 
