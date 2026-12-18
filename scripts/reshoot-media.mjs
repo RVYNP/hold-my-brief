@@ -1,9 +1,12 @@
-// Reshoots the README picture, docs/media/pinned.png: the compact window (420 × 620) at actual size, kept on top of a code editor on a
-// Mac desktop. The reader window is a real capture of the current UI (Brief theme, light mode); the desk and the editor around it are
-// drawn, and the editor shows this repository's own src/style.css. The image is 838 px wide at 2× (the width of the README column on
-// github.com), so the window shows there at its real size.
-// Usage: node scripts/reshoot-media.mjs <page-document.pdf>
+// Reshoots the README's two pictures, both 838 px wide at 2× (the width of the README column on github.com):
+//  - docs/media/pinned.png: the compact window (420 × 620) at actual size, kept on top of a code editor on a Mac desktop. The reader
+//    window is a real capture of the current UI (Brief theme, light mode); the desk and the editor around it are drawn, and the editor
+//    shows this repository's own src/style.css.
+//  - docs/media/drift.png: the app reading its own requirements, the "Document model" row outlined, in front of the app as built (two
+//    documents in tabs, split into two panes, beside the library). Both windows are captures.
+// Usage: node scripts/reshoot-media.mjs <page-document.pdf> <book.epub>
 //        A public-domain scan with a text layer, e.g. the Internet Archive's "The Half-Tone Process" (1895); the README shows its page 48.
+//        A public-domain EPUB, e.g. Pride and Prejudice; the built app shows it beside the scan.
 //        The dev server must be running (npm run dev); the script reads its address from HMB_URL (default http://127.0.0.1:1420/).
 //        Run it on a Mac: it renders in WebKit, the engine of the app's WKWebView, with the app's own macOS window controls and the
 //        system's fonts for the desk. Elsewhere it falls back to Chromium, which is fine for checking a change but not for committing.
@@ -19,25 +22,29 @@ const { chromium, webkit } = require('playwright');
 
 const MAC = process.platform === 'darwin';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const OUT = join(ROOT, 'docs', 'media', 'pinned.png');
+const MEDIA = join(ROOT, 'docs', 'media');
 const URL = process.env.HMB_URL ?? 'http://127.0.0.1:1420/';
-const [PDF] = process.argv.slice(2);
-if (!PDF) {
-  console.error('usage: node scripts/reshoot-media.mjs <page-document.pdf>');
+const [PDF, BOOK] = process.argv.slice(2);
+if (!PDF || !BOOK) {
+  console.error('usage: node scripts/reshoot-media.mjs <page-document.pdf> <book.epub>');
   process.exit(1);
 }
 
 const COMPACT = { width: 420, height: 620 };
 // The desk: as wide as the README column, the reader 36 px below its top and 28 px from its right edge, overlapping the editor by 64 px.
 const DESK = { width: 838, height: 676, readerTop: 36, overlap: 64 };
-const PROFILE = mkdtempSync(join(tmpdir(), 'hmb-reshoot-'));
+const BUILT = { width: 1080, height: 760 };
+const PROFILES = mkdtempSync(join(tmpdir(), 'hmb-reshoot-'));
 const engine = MAC ? webkit : chromium;
 
-/** The reader window, captured at 2×: the print manual at page 48, in the app's light Brief theme with its platform window controls. */
-async function captureReader() {
-  const options = { viewport: COMPACT, deviceScaleFactor: 2, colorScheme: 'light' };
+/**
+ * Opens the app in a fresh profile at `viewport` (2×, light Brief theme, the platform's window controls), runs `act` on the page,
+ * and returns what it returns.
+ */
+async function withWindow(viewport, act) {
+  const options = { viewport, deviceScaleFactor: 2, colorScheme: 'light' };
   // WebKit's ephemeral contexts refuse files in IndexedDB; a profile on disk does not.
-  const ctx = await engine.launchPersistentContext(PROFILE, options);
+  const ctx = await engine.launchPersistentContext(mkdtempSync(join(PROFILES, 'p-')), options);
   const page = ctx.pages()[0] ?? await ctx.newPage();
   // The browser preview has no native frame: draw what the desktop app draws (src/window-controls.ts), and drop the preview's note.
   // WebKit runs init scripts before <html> exists, so both wait for the parsed document.
@@ -49,21 +56,72 @@ async function captureReader() {
   await page.evaluate(() => localStorage.setItem('hold-my-brief:appearance', JSON.stringify({ mode: 'system', palette: 'brief', accent: null, page: 'theme' })));
   await page.reload();
   await page.waitForTimeout(800);
-  await page.setInputFiles('#file-input', PDF);
-  await page.waitForTimeout(9000);
+  try { return await act(page); } finally { await ctx.close(); }
+}
+
+async function jumpTo(page, target) {
   await page.keyboard.press('Control+g');
   await page.waitForTimeout(400);
-  await page.fill('#target', '48');
+  await page.fill('#target', String(target));
   await page.keyboard.press('Enter');
+  await page.waitForTimeout(1800);
+}
+
+async function pdfDrawn(page) {
   await page.waitForFunction(() => !document.querySelector('.pdf-render-status')).catch(() => {});
   await page.waitForTimeout(2500);
+}
+
+async function shot(page) {
   await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
   await page.mouse.move(0, 0);
   await page.waitForTimeout(300);
-  const png = await page.locator('#app').screenshot();
-  await ctx.close();
-  return png;
+  return page.locator('#app').screenshot();
 }
+
+/** The reader window: the print manual at page 48. */
+const captureReader = () => withWindow(COMPACT, async page => {
+  await page.setInputFiles('#file-input', PDF);
+  await page.waitForTimeout(9000);
+  await jumpTo(page, 48);
+  await pdfDrawn(page);
+  return shot(page);
+});
+
+/**
+ * The compact window reading docs/floating-reader-prd.md three text steps down (so the table's three columns fit), at the
+ * "Document model" row. Returns the capture and, in window px, the toolbar's height and the row's box, for the crop and outline.
+ */
+const captureRequirements = () => withWindow(COMPACT, async page => {
+  await page.setInputFiles('#file-input', { name: 'floating-reader-prd.md', mimeType: 'text/markdown', buffer: readFileSync(join(ROOT, 'docs/floating-reader-prd.md')) });
+  await page.waitForTimeout(2500);
+  for (let i = 0; i < 3; i++) { await page.getByRole('button', { name: /A−|Smaller text|Decrease/ }).first().click(); await page.waitForTimeout(300); }
+  await page.mouse.move(0, 0);
+  await page.locator('tr', { hasText: 'Document model' }).first().evaluate(row => row.scrollIntoView({ block: 'center' }));
+  await page.waitForTimeout(800);
+  const png = await shot(page);
+  const app = await page.locator('#app').boundingBox();
+  const bar = await page.locator('.toolbar').first().boundingBox();
+  const row = await page.locator('tr', { hasText: 'Document model' }).first().boundingBox();
+  return { png, toolbar: bar.y + bar.height - app.y, row: { x: row.x - app.x, y: row.y - app.y, width: row.width, height: row.height } };
+});
+
+/** The app as built: the scan and the book in tabs, the book split off to the right, the library panel open beside them. */
+const captureBuilt = () => withWindow(BUILT, async page => {
+  await page.setInputFiles('#file-input', PDF);
+  await page.waitForTimeout(9000);
+  await jumpTo(page, 48);
+  await page.setInputFiles('#file-input', BOOK);
+  await page.waitForTimeout(10000);
+  await jumpTo(page, '40%');
+  await page.keyboard.press('Control+Backslash');
+  await page.waitForTimeout(2500);
+  const library = page.locator('#library-rail [data-rail="library"]');
+  if (await library.getAttribute('aria-pressed') !== 'true') await library.click();
+  await page.waitForTimeout(800);
+  await pdfDrawn(page);
+  return shot(page);
+});
 
 const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 /** A line of style.css with an editor's colouring: comments, custom properties, colours, strings, light-dark(). */
@@ -110,16 +168,45 @@ function deskHtml(reader) {
   </div>`;
 }
 
-const reader = await captureReader();
+/**
+ * The drift picture on white: the built app (580 px wide) at the back left, and in front of it, at actual size, the requirements
+ * window cut to its toolbar and the rows around "Document model", that row outlined in the accent.
+ */
+function driftHtml(built, req) {
+  const W = 838, builtWidth = 580, builtHeight = builtWidth * BUILT.height / BUILT.width;
+  const slice = { top: req.row.y - 64, height: req.row.height + 128 }; // the row and about a row's height either side
+  const reqHeight = req.toolbar + slice.height;
+  const reqTop = 16 + builtHeight - reqHeight + 56, height = Math.max(16 + builtHeight, reqTop + reqHeight) + 24;
+  const src = png => `data:image/png;base64,${png.toString('base64')}`;
+  const shadow = 'border-radius: 8px; box-shadow: 0 0 0 .5px rgba(0,0,0,.28), 0 14px 40px rgba(0,0,0,.18)';
+  return `<style>body { margin: 0; } .sheet { position: relative; width: ${W}px; height: ${height}px; background: #fff; }</style><div class="sheet">
+    <img src="${src(built)}" style="position: absolute; left: 16px; top: 16px; width: ${builtWidth}px; ${shadow}">
+    <div style="position: absolute; right: 16px; top: ${reqTop}px; width: ${COMPACT.width}px; height: ${reqHeight}px; overflow: hidden; background: #fff; ${shadow}">
+      <div style="height: ${req.toolbar}px; overflow: hidden"><img src="${src(req.png)}" style="display: block; width: ${COMPACT.width}px"></div>
+      <div style="position: relative; height: ${slice.height}px; overflow: hidden">
+        <img src="${src(req.png)}" style="position: absolute; left: 0; top: ${-slice.top}px; width: ${COMPACT.width}px">
+        <div style="position: absolute; left: ${req.row.x - 3}px; top: ${req.row.y - slice.top - 3}px; width: ${req.row.width + 6}px; height: ${req.row.height + 6}px; border: 2px solid #e13a3a; border-radius: 6px"></div>
+      </div>
+    </div></div>`;
+}
+
+const [reader, requirements, built] = [await captureReader(), await captureRequirements(), await captureBuilt()];
 const browser = await engine.launch();
-const page = await browser.newPage({ viewport: { width: DESK.width, height: DESK.height }, deviceScaleFactor: 2 });
-await page.setContent(deskHtml(reader));
-await page.waitForTimeout(300);
-const desk = await page.locator('.desk').screenshot();
+const render = async (html, selector) => {
+  const page = await browser.newPage({ viewport: { width: 838, height: 800 }, deviceScaleFactor: 2 });
+  await page.setContent(html);
+  await page.waitForTimeout(300);
+  const png = await page.locator(selector).screenshot();
+  await page.close();
+  return png;
+};
+const pictures = { 'pinned.png': await render(deskHtml(reader), '.desk'), 'drift.png': await render(driftHtml(built, requirements), '.sheet') };
 await browser.close();
-rmSync(PROFILE, { recursive: true, force: true });
+rmSync(PROFILES, { recursive: true, force: true });
 
 let sharp;
-try { sharp = require('sharp'); } catch { console.log('sharp is not installed: the PNG is left as captured'); }
-writeFileSync(OUT, sharp ? await sharp(desk).png({ compressionLevel: 9, effort: 10, palette: true, quality: 92, colours: 256, dither: 0.8 }).toBuffer() : desk);
-console.log(`wrote ${OUT}${MAC ? '' : ' (Chromium: check only, retake on a Mac before committing)'}`);
+try { sharp = require('sharp'); } catch { console.log('sharp is not installed: the PNGs are left as captured'); }
+for (const [name, png] of Object.entries(pictures)) {
+  writeFileSync(join(MEDIA, name), sharp ? await sharp(png).png({ compressionLevel: 9, effort: 10, palette: true, quality: 92, colours: 256, dither: 0.8 }).toBuffer() : png);
+  console.log(`wrote docs/media/${name}${MAC ? '' : ' (Chromium: check only, retake on a Mac before committing)'}`);
+}
