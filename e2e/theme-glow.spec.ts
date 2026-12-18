@@ -38,7 +38,8 @@ for (const mode of ['light', 'dark'] as const) {
     await open(page, mode);
     const glow = await paint(page);
     expect(glow.image).not.toBe('none');
-    expect(glow.fixed).toBe('fixed, fixed');
+    // Both glow layers are fixed to the window; a browser may list one value for the two layers or repeat it per layer.
+    expect(glow.fixed.split(', ').every(value => value === 'fixed')).toBe(true);
     expect(glow.workspaceAlpha).toBeLessThan(1);
     await page.screenshot({ path: `test-results/glow-brief-${mode}.png` });
 
